@@ -19,6 +19,7 @@ import type {
   SmsReceipt,
 } from './types';
 import { playAlertSound } from './sound';
+import { getLang, t, useLang } from './i18n';
 
 type SmsEventListener = (
   event:
@@ -29,6 +30,7 @@ type MediaEventListener = (event: MediaEvent) => void;
 
 interface ClientContextValue {
   authState: 'checking' | 'authenticated' | 'unauthenticated';
+  serverUnreachable: boolean;
   adminConfigured: boolean;
   username: string | null;
   authError: string | null;
@@ -56,7 +58,9 @@ const IDLE_MEDIA: MediaState = { active: false, diagnostics: null };
 
 export function ClientProvider({ children }: { children: ReactNode }) {
   const [authState, setAuthState] = useState<'checking' | 'authenticated' | 'unauthenticated'>('checking');
+  const [serverUnreachable, setServerUnreachable] = useState(false);
   const [adminConfigured, setAdminConfigured] = useState(true);
+  const lang = useLang();
   const [username, setUsername] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'online'>('disconnected');
@@ -77,8 +81,10 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const smsListeners = useRef<Set<SmsEventListener>>(new Set());
   const mediaListeners = useRef<Set<MediaEventListener>>(new Set());
   const reconnectTimer = useRef<number | null>(null);
+  const reconnectAttempt = useRef(0);
+  const sessionRetryTimer = useRef<number | null>(null);
 
-  const expireSession = useCallback((message = '登录会话已过期，请重新登录') => {
+  const expireSession = useCallback((message = t('登录会话已过期，请重新登录')) => {
     setAuthState('unauthenticated');
     setUsername(null);
     setAuthError(message);
@@ -91,7 +97,9 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const checkSession = useCallback(async () => {
     try {
       const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
-      const data = await res.json().catch(() => ({}));
+      if (res.status >= 500) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setServerUnreachable(false);
       setAdminConfigured(data.configured !== false);
       if (res.ok && data.authenticated) {
         setUsername(data.username ?? null);
@@ -102,12 +110,17 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         setAuthState('unauthenticated');
       }
     } catch {
-      setAuthState('unauthenticated');
+      // Server or network down: the session may still be valid, so keep trying instead of asking to sign in.
+      setServerUnreachable(true);
+      sessionRetryTimer.current = window.setTimeout(() => void checkSession(), 3000);
     }
   }, []);
 
   useEffect(() => {
     void checkSession();
+    return () => {
+      if (sessionRetryTimer.current) clearTimeout(sessionRetryTimer.current);
+    };
   }, [checkSession]);
 
   const login = useCallback(async (user: string, password: string) => {
@@ -115,13 +128,13 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': getLang() },
       body: JSON.stringify({ username: user.trim(), password }),
     });
     const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
     if (!res.ok || data.ok === false) {
       if (res.status === 503) setAdminConfigured(false);
-      const message = data.error || `登录失败 (${res.status})`;
+      const message = data.error || t('登录失败 ({0})', res.status);
       setAuthError(message);
       throw new Error(message);
     }
@@ -154,6 +167,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     async <T,>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> => {
       const { timeoutMs, ...fetchInit } = init || {};
       const headers = new Headers(fetchInit.headers || {});
+      headers.set('Accept-Language', getLang());
       if (fetchInit.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
       let controller: AbortController | null = null;
       let timer: number | null = null;
@@ -170,16 +184,16 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         });
         const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
         if (res.status === 401) {
-          expireSession('登录会话已过期，请重新登录');
-          throw new Error(data.error || '未登录');
+          expireSession(t('登录会话已过期，请重新登录'));
+          throw new Error(data.error || t('未登录'));
         }
         if (!res.ok || data.ok === false) {
-          throw new Error(data.error || `请求失败 (${res.status})`);
+          throw new Error(data.error || t('请求失败 ({0})', res.status));
         }
         return data as T;
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          throw new Error('请求超时，请检查设备状态后重试');
+          throw new Error(t('请求超时，请检查设备状态后重试'));
         }
         throw err;
       } finally {
@@ -202,7 +216,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       setWsStatus('connecting');
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws/client`);
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws/client?lang=${getLang()}`);
       wsRef.current = ws;
 
       ws.onmessage = event => {
@@ -210,11 +224,12 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         try {
           const msg = JSON.parse(String(event.data));
           if (msg.t === 'auth_error') {
-            expireSession(msg.error || '登录会话已过期，请重新登录');
+            expireSession(msg.error || t('登录会话已过期，请重新登录'));
             ws.close();
             return;
           }
           if (msg.t === 'ready') {
+            reconnectAttempt.current = 0;
             setAuthError(null);
             setWsStatus('online');
             setHosts(msg.hosts ?? []);
@@ -230,6 +245,14 @@ export function ClientProvider({ children }: { children: ReactNode }) {
               next[idx] = msg.host;
               return next;
             });
+            // An answered, missed or ended call must not leave its "incoming call" banner behind.
+            if (msg.host.call?.state !== 'ringing') {
+              setAlerts(prev =>
+                prev.some(a => a.kind === 'incoming_call' && a.hostId === msg.hostId)
+                  ? prev.filter(a => a.kind !== 'incoming_call' || a.hostId !== msg.hostId)
+                  : prev
+              );
+            }
             return;
           }
           if (msg.t === 'sms' && msg.message) {
@@ -285,38 +308,58 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         if (wsRef.current === ws) wsRef.current = null;
         for (const [id, entry] of pendingRef.current.entries()) {
           clearTimeout(entry.timer);
-          entry.resolve({ id, hostId: '', ok: false, error: '连接已断开' });
+          entry.resolve({ id, hostId: '', ok: false, error: t('连接已断开') });
         }
         pendingRef.current.clear();
         if (cancelled) return;
         setWsStatus('disconnected');
         if (event.code === 4003) {
-          expireSession('登录会话已过期，请重新登录');
+          expireSession(t('登录会话已过期，请重新登录'));
         } else {
-          reconnectTimer.current = window.setTimeout(connect, 2500);
+          // Exponential backoff with jitter, so a restarted server is not hit by every client at once.
+          const base = Math.min(30000, 1000 * 2 ** Math.min(reconnectAttempt.current++, 5));
+          reconnectTimer.current = window.setTimeout(connect, base / 2 + Math.random() * (base / 2));
         }
       };
     };
 
+    // Reconnect at once when the phone regains network or the tab becomes visible again.
+    const wake = () => {
+      if (cancelled || document.visibilityState === 'hidden' || wsRef.current) return;
+      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+      reconnectAttempt.current = 0;
+      connect();
+    };
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', wake);
+
     connect();
     return () => {
       cancelled = true;
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', wake);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       wsRef.current?.close();
       wsRef.current = null;
     };
   }, [authState, expireSession]);
 
+  // Ask the server to resend live state in the newly selected language.
+  useEffect(() => {
+    const ws = wsRef.current;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'lang', lang }));
+  }, [lang]);
+
   const requestHost = useCallback((hostId: string, command: HostCommand): Promise<CommandResult> => {
     const ws = wsRef.current;
     const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      return Promise.resolve({ id, hostId, ok: false, error: '与服务端的实时连接已断开' });
+      return Promise.resolve({ id, hostId, ok: false, error: t('与服务端的实时连接已断开') });
     }
     return new Promise(resolve => {
       const timer = window.setTimeout(() => {
         pendingRef.current.delete(id);
-        resolve({ id, hostId, ok: false, error: '请求超时，请检查线路状态' });
+        resolve({ id, hostId, ok: false, error: t('请求超时，请检查线路状态') });
       }, 20000);
       pendingRef.current.set(id, { resolve, timer });
       ws.send(JSON.stringify({ t: 'request', id, hostId, op: command.op, args: command.args }));
@@ -357,6 +400,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ClientContextValue>(
     () => ({
       authState,
+      serverUnreachable,
       adminConfigured,
       username,
       authError,
@@ -380,6 +424,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     }),
     [
       authState,
+      serverUnreachable,
       adminConfigured,
       username,
       authError,

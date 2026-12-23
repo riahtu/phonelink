@@ -50,3 +50,9 @@
 
 - 运行 `npm test` 与 `npm run build` 确认通过。
 - 检查 `git diff --cached` 确保不包含真实域名、IP、端口、令牌、序列号或调试残留。
+
+## 多语言（泰语 / 英语 / 中文）约束
+
+- 源码中的中文字符串即 msgid：网页用 `t('…{0}…', x)`（`src/lib/messages.ts`），服务端与托管端错误保持抛出中文原文，在 HTTP / WebSocket 边界按客户端语言翻译（`server/messages.js`、`server/i18n.js`），Android 在显示处调用 `I18n.t(...)`（两个 APK 各自的 `I18n.java`）。
+- 新增或修改任何面向用户的文案必须同时补齐泰语与英语，`tests/i18n.test.js` 会对缺失条目报错。
+- 禁止翻译短信正文、号码、运营商名称；禁止依据已翻译文本做逻辑判断。

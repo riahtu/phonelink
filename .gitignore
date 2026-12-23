@@ -26,6 +26,12 @@ client/*.iml
 
 .env
 .env.*
+!.env.example
+
+# deploy/ runtime data
+deploy/config/
+deploy/data/
+deploy/apk/
 *.apk
 *.aab
 *.jks

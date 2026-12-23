@@ -2,24 +2,25 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Filter, MessageSquare, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, X } from 'lucide-react';
 import { useClient } from '../lib/client';
-import { formatRelativeTime } from '../lib/format';
+import { canonicalNumber, formatRelativeTime } from '../lib/format';
 import type { CallRecord } from '../lib/types';
+import { t } from '../lib/i18n';
 
 const QUERY_STORAGE_KEY = 'phonelink:calls-query:v1';
 
 function formatDuration(active: number | null, end: number | null): string {
-  if (!active || !end || end < active) return '未接通';
+  if (!active || !end || end < active) return t('未接通');
   const sec = Math.max(0, Math.round((end - active) / 1000));
   const m = Math.floor(sec / 60);
   const s = sec % 60;
-  return m > 0 ? `${m}分${s}秒` : `${s}秒`;
+  return m > 0 ? t('{0}分{1}秒', m, s) : t('{0}秒', s);
 }
 
 function formatLocalCallTag(c: CallRecord): string {
   if (c.localLabel) return c.localLabel;
   if (c.localNumber) return c.localNumber;
   if (c.subscriptionId && c.subscriptionId > 0) return `SIM #${c.subscriptionId}`;
-  return '归属未知';
+  return t('归属未知');
 }
 
 export function CallsPage() {
@@ -91,14 +92,14 @@ export function CallsPage() {
     <>
       <header className="page-header">
         <div className="page-header__left">
-          <h1 className="page-header__title">通话</h1>
+          <h1 className="page-header__title">{t('通话')}</h1>
         </div>
         <div className="page-header__actions">
           <button
             type="button"
             className={`icon-btn ${filterOpen || appliedProfile ? 'icon-btn--active' : ''}`}
-            aria-label="按本机号码筛选"
-            title="按本机号码筛选"
+            aria-label={t('按本机号码筛选')}
+            title={t('按本机号码筛选')}
             onClick={() => setFilterOpen(v => !v)}
           >
             <Filter size={17} />
@@ -106,8 +107,8 @@ export function CallsPage() {
           <button
             type="button"
             className="icon-btn"
-            aria-label="刷新通话记录"
-            title="刷新通话记录"
+            aria-label={t('刷新通话记录')}
+            title={t('刷新通话记录')}
             disabled={loading}
             onClick={() => void load(0)}
           >
@@ -124,7 +125,7 @@ export function CallsPage() {
               className={`sim-chip ${!appliedProfile ? 'sim-chip--selected' : ''}`}
               onClick={() => setProfileFilter('')}
             >
-              全部号码
+              {t('全部号码')}
             </button>
             {profiles.map(p => (
               <button
@@ -142,8 +143,8 @@ export function CallsPage() {
 
       {!filterOpen && appliedProfile && (
         <div className="filter-summary">
-          <span>已筛选：本机 {activeProfileLabel}</span>
-          <button type="button" className="icon-btn icon-btn--sm" onClick={() => setProfileFilter('')} aria-label="清除筛选">
+          <span>{t('已筛选：{0}', activeProfileLabel)}</span>
+          <button type="button" className="icon-btn icon-btn--sm" onClick={() => setProfileFilter('')} aria-label={t('清除筛选')}>
             <X size={14} />
           </button>
         </div>
@@ -156,7 +157,7 @@ export function CallsPage() {
       )}
 
       {!calls.length ? (
-        <div className="empty-state">{loading ? '正在加载通话记录…' : '暂无通话记录'}</div>
+        <div className="empty-state">{loading ? t('正在加载通话记录…') : t('暂无通话记录')}</div>
       ) : (
         <ul className="feed-list">
           {calls.map(c => {
@@ -173,7 +174,7 @@ export function CallsPage() {
                       <PhoneOutgoing size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
                     )}
                     <span className="mono" style={missed ? { color: 'var(--danger)' } : undefined}>
-                      {c.number || '未知号码'}
+                      {canonicalNumber(c.number) || t('未知号码')}
                     </span>
                     <span className="pill">{formatLocalCallTag(c)}</span>
                   </span>
@@ -186,7 +187,7 @@ export function CallsPage() {
                         <button
                           type="button"
                           className="icon-btn icon-btn--sm"
-                          title="回拨"
+                          title={t('回拨')}
                           onClick={() => navigate(`/?number=${encodeURIComponent(c.number)}`)}
                         >
                           <Phone size={15} />
@@ -194,7 +195,7 @@ export function CallsPage() {
                         <button
                           type="button"
                           className="icon-btn icon-btn--sm"
-                          title="发短信"
+                          title={t('发短信')}
                           onClick={() => navigate(`/sms?compose=1&to=${encodeURIComponent(c.number)}`)}
                         >
                           <MessageSquare size={15} />
@@ -204,9 +205,9 @@ export function CallsPage() {
                   </div>
                 </div>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  {missed ? '未接来电' : c.direction === 'incoming' ? '呼入' : '呼出'} ·{' '}
-                  {c.endedAt ? formatDuration(c.activeAt, c.endedAt) : '进行中'}
-                  {c.disconnectCause != null ? ` · 码 ${c.disconnectCause}` : ''}
+                  {missed ? t('未接来电') : c.direction === 'incoming' ? t('呼入') : t('呼出')} ·{' '}
+                  {c.endedAt ? formatDuration(c.activeAt, c.endedAt) : t('进行中')}
+                  {c.disconnectCause != null ? t(' · 码 {0}', c.disconnectCause) : ''}
                 </div>
               </li>
             );
@@ -217,7 +218,7 @@ export function CallsPage() {
       {nextId > 0 && (
         <div className="load-more">
           <button className="btn btn--ghost btn--sm" disabled={loading} onClick={() => void load(nextId)}>
-            加载更早通话
+            {t('加载更早通话')}
           </button>
         </div>
       )}

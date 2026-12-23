@@ -23,6 +23,7 @@ interface PhoneLinkNativeBridge {
   openSettings?: () => void;
   logout?: () => void;
   setTheme?: (mode: ThemeMode) => void;
+  setLanguage?: (lang: string) => void;
   isSpeakerphoneOn?: () => boolean;
   setSpeakerphoneOn?: (on: boolean) => boolean;
   setCallAudioActive?: (active: boolean) => void;

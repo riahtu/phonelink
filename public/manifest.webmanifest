@@ -1,7 +1,8 @@
 {
   "name": "PhoneLink",
+  "lang": "th",
   "short_name": "PhoneLink",
-  "description": "多线路双向短信与双向语音托管控制台",
+  "description": "โทรออก รับสาย และรับส่ง SMS จากซิมในเครื่องสำรองได้จากทุกที่",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f172a",

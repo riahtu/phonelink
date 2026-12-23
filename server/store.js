@@ -2,6 +2,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+const likePattern = text => `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+
+/** Thai numbers arrive as 08x… or +668x…; both forms are the same contact. */
+export function numberVariants(number) {
+  const intl = /^\+?66([1-9]\d{7,8})$/.exec(number);
+  const national = intl ? intl[1] : /^0([1-9]\d{7,8})$/.exec(number)?.[1];
+  return national ? [`0${national}`, `+66${national}`, `66${national}`] : [number];
+}
+
 /**
  * Multi-host durable SQLite store.
  * Every record is scoped by host_id. No audio samples or captions are stored.
@@ -113,6 +122,10 @@ export function createStore(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_sms_host_local_number ON sms(host_id, local_number);
     CREATE INDEX IF NOT EXISTS idx_calls_host_local_profile ON calls(host_id, local_profile_id);
   `);
+
+  // Idempotency keys only matter while a client may still retry; keep 30 days.
+  db.prepare('DELETE FROM commands WHERE created_at < ?').run(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
 
   const activeCalls = new Map();
   for (const row of db.prepare('SELECT id, host_id FROM calls WHERE ended_at IS NULL ORDER BY id DESC').all()) {
@@ -258,7 +271,7 @@ export function createStore(dbPath) {
       return row ?? null;
     },
 
-    listSms(hostId, { limit = 30, beforeId = 0, number = '', q = '', localProfileId = '', localNumber = '' } = {}) {
+    listSms(hostId, { limit = 30, beforeId = 0, number = '', thread = '', q = '', localProfileId = '', localNumber = '' } = {}) {
       const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
       const conditions = ['host_id = ?'];
       const params = [hostId];
@@ -267,12 +280,18 @@ export function createStore(dbPath) {
         params.push(beforeId);
       }
       if (number) {
-        conditions.push('number LIKE ?');
-        params.push(`%${number}%`);
+        conditions.push("number LIKE ? ESCAPE '\\'");
+        params.push(likePattern(number));
+      }
+      if (thread) {
+        const variants = numberVariants(thread);
+        conditions.push(`number IN (${variants.map(() => '?').join(', ')})`);
+        params.push(...variants);
       }
       if (q) {
-        conditions.push('(body LIKE ? OR number LIKE ? OR local_number LIKE ? OR local_label LIKE ?)');
-        params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+        const fields = ['body', 'number', 'local_number', 'local_label'];
+        conditions.push(`(${fields.map(f => `${f} LIKE ? ESCAPE '\\'`).join(' OR ')})`);
+        params.push(...fields.map(() => likePattern(q)));
       }
       if (localProfileId) {
         conditions.push('local_profile_id = ?');

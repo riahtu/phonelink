@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 export type CallPhase =
   | 'unknown'
   | 'idle'
@@ -39,7 +41,7 @@ export interface CallState {
 }
 
 export function callLabel(call: CallState): string {
-  return CALL_LABELS[call.phase ?? (call.state === 'idle' ? 'idle' : 'unknown')];
+  return t(CALL_LABELS[call.phase ?? (call.state === 'idle' ? 'idle' : 'unknown')]);
 }
 
 export interface SubscriptionInfo {

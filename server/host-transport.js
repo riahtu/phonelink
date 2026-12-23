@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import wrtc from '@roamhq/wrtc';
 import { preferOpusDtx } from './opus.js';
 import { PcmResampler } from './resampler.js';
+import { translate } from './i18n.js';
 
 const { RTCPeerConnection, MediaStream } = wrtc;
 const { RTCAudioSource, RTCAudioSink } = wrtc.nonstandard;
@@ -65,7 +66,7 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
     if (session.closed) return;
     session.closed = true;
     const hostId = session.hostId;
-    console.info(`[host:${hostId ?? 'unauth'}] closing session: ${reason}`);
+    console.info(`[host:${hostId ?? 'unauth'}] closing session: ${translate(reason, config.server?.locale)}`);
     if (hostId && sessions.get(hostId) === session) {
       sessions.delete(hostId);
     }
@@ -347,7 +348,7 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
         processing = processing
           .then(() => handleMessage(session, data, binary))
           .catch(error => {
-            console.warn(`[host:${session.hostId ?? 'unauth'}]`, error.message);
+            console.warn(`[host:${session.hostId ?? 'unauth'}]`, translate(error.message, config.server?.locale));
             closeSession(session, error.message);
           });
       });

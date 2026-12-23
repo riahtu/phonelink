@@ -113,7 +113,7 @@ public class KeepAliveService extends Service {
     };
 
     static String getStatusText() {
-        return currentStatusText;
+        return I18n.t(currentStatusText);
     }
 
     static boolean isConnected() {
@@ -262,7 +262,7 @@ public class KeepAliveService extends Service {
             }
             mainHandler.postDelayed(() -> {
                 if (!destroyed) {
-                    triggerIncomingCall("test", "模拟测试线路", "+8613800138000", "锁屏全屏来电测试");
+                    triggerIncomingCall("test", I18n.t("模拟测试线路"), "0812345678", "锁屏全屏来电测试");
                 }
             }, Math.max(0L, delayMs));
             return START_STICKY;
@@ -458,6 +458,7 @@ public class KeepAliveService extends Service {
                     JSONObject auth = new JSONObject();
                     auth.put("t", "auth");
                     auth.put("token", snap.apiToken);
+                    auth.put("lang", I18n.language());
                     webSocket.send(auth.toString());
                 } catch (Exception ignored) {
                 }
@@ -572,12 +573,15 @@ public class KeepAliveService extends Service {
             if ("alert".equals(type)) {
                 String hostId = msg.optString("hostId", "");
                 String kind = msg.optString("kind", "");
-                String title = msg.optString("title", "PhoneLink 提醒");
+                String title = msg.optString("title", I18n.t("PhoneLink 提醒"));
                 String body = msg.optString("body", "");
                 String hostName = hostNames.getOrDefault(hostId, hostId);
 
                 if ("incoming_call".equals(kind)) {
-                    String number = title.replace("来电 · ", "").trim();
+                    // Older servers only put the number in the (Chinese) title.
+                    String number = msg.has("number")
+                        ? msg.optString("number", "")
+                        : title.replace("来电 · ", "").trim();
                     triggerIncomingCall(hostId, hostName, number, body);
                 } else if ("sms".equals(kind)) {
                     if (config == null || config.notifySms) {

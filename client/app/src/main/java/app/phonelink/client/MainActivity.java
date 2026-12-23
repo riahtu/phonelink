@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ClientConfig.load(this); // applies the saved language before any text is shown
         NotificationHelper.ensureChannels(this);
         buildUi();
         requestEssentialPermissions();
@@ -167,7 +168,13 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return false;
+                if (isConsoleOrigin(request.getUrl())) return false;
+                // Never expose the native bridge to another site: hand foreign links to the browser.
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                } catch (Exception ignored) {
+                }
+                return true;
             }
 
             @Override
@@ -202,7 +209,7 @@ public class MainActivity extends Activity {
             JSONObject payload = new JSONObject();
             payload.put("enabled", cfg.keepAliveEnabled);
             payload.put("connected", KeepAliveService.isConnected());
-            payload.put("statusText", cfg.keepAliveEnabled ? KeepAliveService.getStatusText() : "通知与保活已关闭");
+            payload.put("statusText", cfg.keepAliveEnabled ? KeepAliveService.getStatusText() : I18n.t("通知与保活已关闭"));
             payload.put("versionName", BuildConfig.VERSION_NAME);
             payload.put("origin", cfg.origin);
             payload.put("username", cfg.username);
@@ -257,7 +264,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getKeepAliveStatus() {
             ClientConfig cfg = ClientConfig.load(MainActivity.this);
-            return cfg.keepAliveEnabled ? KeepAliveService.getStatusText() : "通知与保活已关闭";
+            return cfg.keepAliveEnabled ? KeepAliveService.getStatusText() : I18n.t("通知与保活已关闭");
         }
 
         @JavascriptInterface
@@ -269,7 +276,7 @@ public class MainActivity extends Activity {
                     if (cfg.isReady()) {
                         KeepAliveService.start(MainActivity.this);
                     } else {
-                        Toast.makeText(MainActivity.this, "请先在保活设置中登录账号", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, I18n.t("请先在保活设置中登录账号"), Toast.LENGTH_SHORT).show();
                     }
                 } else {
                     KeepAliveService.stop(MainActivity.this);
@@ -316,6 +323,19 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Keeps notifications and native screens in the language chosen in the web console. */
+        @JavascriptInterface
+        public void setLanguage(String lang) {
+            runOnUiThread(() -> {
+                String before = I18n.language();
+                ClientConfig.setLanguage(MainActivity.this, lang);
+                if (before.equals(I18n.language())) return;
+                NotificationHelper.ensureChannels(MainActivity.this);
+                ClientConfig cfg = ClientConfig.load(MainActivity.this);
+                if (cfg.isReady() && cfg.keepAliveEnabled) KeepAliveService.reconnect(MainActivity.this);
+            });
+        }
+
         @JavascriptInterface
         public void setTheme(String mode) {
             runOnUiThread(() -> {
@@ -341,7 +361,7 @@ public class MainActivity extends Activity {
         try {
             DownloadManager dm = getSystemService(DownloadManager.class);
             if (dm == null) {
-                Toast.makeText(this, "系统下载服务不可用", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, I18n.t("系统下载服务不可用"), Toast.LENGTH_SHORT).show();
                 return;
             }
             String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
@@ -350,7 +370,7 @@ public class MainActivity extends Activity {
             }
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
             req.setTitle(filename);
-            req.setDescription("正在下载 PhoneLink 更新包");
+            req.setDescription(I18n.t("正在下载 PhoneLink 更新包"));
             if (mimetype != null && !mimetype.isEmpty()) {
                 req.setMimeType(mimetype);
             }
@@ -362,19 +382,31 @@ public class MainActivity extends Activity {
                 req.addRequestHeader("Cookie", cookie);
             }
             ClientConfig cfg = ClientConfig.load(this);
-            if (cfg.isReady() && url != null && url.startsWith(cfg.origin)) {
+            if (cfg.isReady() && url != null && url.startsWith(cfg.origin + "/")) {
                 req.addRequestHeader("Authorization", "Bearer " + cfg.apiToken);
             }
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
             dm.enqueue(req);
-            Toast.makeText(this, "开始下载 " + filename + "，完成后可在通知栏点击安装", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, I18n.t("开始下载 " + filename + "，完成后可在通知栏点击安装"), Toast.LENGTH_LONG).show();
         } catch (Exception e) {
-            Toast.makeText(this, "启动下载失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, I18n.t("启动下载失败：" + e.getMessage()), Toast.LENGTH_LONG).show();
         }
     }
 
+    private boolean isConsoleOrigin(Uri uri) {
+        if (uri == null) return false;
+        Uri console = Uri.parse(ClientConfig.load(this).origin);
+        return String.valueOf(console.getScheme()).equalsIgnoreCase(uri.getScheme())
+            && String.valueOf(console.getHost()).equalsIgnoreCase(uri.getHost())
+            && console.getPort() == uri.getPort();
+    }
+
     private void handleWebPermission(PermissionRequest request) {
+        if (!isConsoleOrigin(request.getOrigin())) {
+            request.deny();
+            return;
+        }
         String[] resources = request.getResources();
         boolean needsAudio = false;
         for (String r : resources) {

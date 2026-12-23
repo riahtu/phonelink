@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 // Lightweight Web Audio chimes for in-page alerts (incoming call / SMS / offline).
 let ctx: AudioContext | null = null;
 
@@ -56,13 +58,13 @@ export function playAlertSound(kind: 'incoming_call' | 'sms' | 'host_offline' | 
 export function microphoneError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-    return '麦克风权限被拒绝，请在浏览器地址栏允许麦克风访问';
+    return t('麦克风权限被拒绝，请在浏览器地址栏允许麦克风访问');
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-    return '未检测到可用麦克风设备';
+    return t('未检测到可用麦克风设备');
   }
   if (name === 'NotReadableError' || name === 'TrackStartError') {
-    return '麦克风正被其他应用占用或无法启动';
+    return t('麦克风正被其他应用占用或无法启动');
   }
   return error instanceof Error ? error.message : String(error);
 }

@@ -8,10 +8,12 @@ import { syncNativeTheme } from './lib/native';
 import { Dialer } from './pages/Dialer';
 import { SmsPage } from './pages/SmsPage';
 import { CallsPage } from './pages/CallsPage';
-import { StatusPage } from './pages/StatusPage';
+import { LanguageChips, StatusPage } from './pages/StatusPage';
+import { t, useLang } from './lib/i18n';
 
 function LoginGate() {
   const { login, authError, adminConfigured } = useClient();
+  const lang = useLang();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -38,33 +40,33 @@ function LoginGate() {
             <Phone size={22} />
           </div>
           <h1 className="login-brand__title">PhoneLink</h1>
-          <p className="muted">登录远程电话与短信控制台</p>
+          <p className="muted">{t('登录远程电话与短信控制台')}</p>
         </div>
         {!adminConfigured && (
           <p className="muted" style={{ color: 'var(--warn)', textAlign: 'center' }} role="alert">
-            管理员密码尚未配置，请在服务端 config.yaml 填写 admin.password 并重启服务。
+            {t('管理员密码尚未配置，请在服务端 config.yaml 填写 admin.password 并重启服务。')}
           </p>
         )}
         <div className="field">
-          <label htmlFor="login-username">用户名</label>
+          <label htmlFor="login-username">{t('用户名')}</label>
           <input
             id="login-username"
             className="input"
             type="text"
             autoComplete="username"
-            placeholder="请输入用户名"
+            placeholder={t('请输入用户名')}
             value={username}
             onChange={e => setUsername(e.target.value)}
           />
         </div>
         <div className="field">
-          <label htmlFor="login-password">密码</label>
+          <label htmlFor="login-password">{t('密码')}</label>
           <input
             id="login-password"
             className="input"
             type="password"
             autoComplete="current-password"
-            placeholder="请输入密码"
+            placeholder={t('请输入密码')}
             value={password}
             onChange={e => setPassword(e.target.value)}
           />
@@ -75,8 +77,11 @@ function LoginGate() {
           </p>
         )}
         <button className="btn btn--full" type="submit" disabled={!adminConfigured || !username.trim() || !password || submitting}>
-          {submitting ? '登录中…' : '登录'}
+          {submitting ? t('登录中…') : t('登录')}
         </button>
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <LanguageChips lang={lang} />
+        </div>
       </form>
     </div>
   );
@@ -84,8 +89,9 @@ function LoginGate() {
 
 function Shell() {
   const navigate = useNavigate();
-  const { authState, activeHost, activeHostId, setActiveHostId, alerts, dismissAlert } = useClient();
+  const { authState, serverUnreachable, activeHost, activeHostId, setActiveHostId, alerts, dismissAlert } = useClient();
   const audio = useCellularAudio();
+  useLang(); // re-render every page when the language changes, without remounting an active call
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
 
   useEffect(() => {
@@ -96,7 +102,7 @@ function Shell() {
   if (authState === 'checking') {
     return (
       <div className="login-wrap">
-        <p className="muted">正在连接…</p>
+        <p className="muted">{serverUnreachable ? t('无法连接服务器，正在重试…') : t('正在连接…')}</p>
       </div>
     );
   }
@@ -108,7 +114,7 @@ function Shell() {
       {audio.phase !== 'idle' && (
         <div className="active-call-bar" role="status" onClick={() => navigate('/')}>
           <span>
-            {audio.phase === 'connecting' ? '正在建立通话音频…' : '通话中'}
+            {audio.phase === 'connecting' ? t('正在建立通话音频…') : t('通话中')}
             {activeHost?.call.number ? ` · ${activeHost.call.number}` : ''}
           </span>
           <button
@@ -118,7 +124,7 @@ function Shell() {
               audio.stop();
             }}
           >
-            结束音频
+            {t('结束音频')}
           </button>
         </div>
       )}
@@ -155,7 +161,7 @@ function Shell() {
               </div>
               <button
                 className="icon-btn"
-                aria-label="关闭提醒"
+                aria-label={t('关闭提醒')}
                 onClick={e => {
                   e.stopPropagation();
                   dismissAlert(a.id);
@@ -173,27 +179,27 @@ function Shell() {
           <Route path="/" element={<Dialer />} />
           <Route path="/sms" element={<SmsPage />} />
           <Route path="/calls" element={<CallsPage />} />
-          <Route path="/status" element={<StatusPage theme={theme} onToggleTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} />} />
+          <Route path="/status" element={<StatusPage theme={theme} onToggleTheme={() => setTheme(mode => (mode === 'dark' ? 'light' : 'dark'))} />} />
         </Routes>
       </main>
 
-      <nav className="bottom-nav" aria-label="主导航">
+      <nav className="bottom-nav" aria-label={t('主导航')}>
         <div className="bottom-nav__inner">
           <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
             <Phone size={20} />
-            <span>电话</span>
+            <span>{t('电话')}</span>
           </NavLink>
           <NavLink to="/sms" className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
             <MessageSquare size={20} />
-            <span>短信</span>
+            <span>{t('短信')}</span>
           </NavLink>
           <NavLink to="/calls" className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
             <History size={20} />
-            <span>通话</span>
+            <span>{t('通话')}</span>
           </NavLink>
           <NavLink to="/status" className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
             <Settings size={20} />
-            <span>设置</span>
+            <span>{t('设置')}</span>
           </NavLink>
         </div>
       </nav>

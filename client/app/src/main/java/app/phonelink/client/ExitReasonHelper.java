@@ -16,13 +16,13 @@ final class ExitReasonHelper {
 
     static String formatRecentExits(Context ctx, int maxCount) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return "系统低于 Android 11，无历史退出记录";
+            return I18n.t("系统低于 Android 11，无历史退出记录");
         }
         try {
             ActivityManager am = ctx.getSystemService(ActivityManager.class);
-            if (am == null) return "无记录";
+            if (am == null) return I18n.t("无记录");
             List<ApplicationExitInfo> infos = am.getHistoricalProcessExitReasons(ctx.getPackageName(), 0, maxCount);
-            if (infos == null || infos.isEmpty()) return "无记录";
+            if (infos == null || infos.isEmpty()) return I18n.t("无记录");
             SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm", Locale.US);
             StringBuilder sb = new StringBuilder();
             int count = 0;
@@ -41,48 +41,48 @@ final class ExitReasonHelper {
                 }
                 count++;
             }
-            return sb.length() == 0 ? "无记录" : sb.toString();
+            return sb.length() == 0 ? I18n.t("无记录") : sb.toString();
         } catch (Exception e) {
-            return "读取失败：" + e.getClass().getSimpleName();
+            return I18n.t("读取失败：" + e.getClass().getSimpleName());
         }
     }
 
     private static String reasonLabel(int reason) {
         switch (reason) {
             case ApplicationExitInfo.REASON_EXIT_SELF:
-                return "主动退出";
+                return I18n.t("主动退出");
             case ApplicationExitInfo.REASON_SIGNALED:
-                return "信号终止";
+                return I18n.t("信号终止");
             case ApplicationExitInfo.REASON_LOW_MEMORY:
-                return "内存不足(LMK)";
+                return I18n.t("内存不足(LMK)");
             case ApplicationExitInfo.REASON_CRASH:
-                return "Java 崩溃";
+                return I18n.t("Java 崩溃");
             case ApplicationExitInfo.REASON_CRASH_NATIVE:
-                return "Native 崩溃";
+                return I18n.t("Native 崩溃");
             case ApplicationExitInfo.REASON_ANR:
-                return "无响应(ANR)";
+                return I18n.t("无响应(ANR)");
             case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
-                return "初始化失败";
+                return I18n.t("初始化失败");
             case ApplicationExitInfo.REASON_PERMISSION_CHANGE:
-                return "权限变更";
+                return I18n.t("权限变更");
             case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE:
-                return "资源占用过高";
+                return I18n.t("资源占用过高");
             case ApplicationExitInfo.REASON_USER_REQUESTED:
-                return "用户清理/划卡";
+                return I18n.t("用户清理/划卡");
             case ApplicationExitInfo.REASON_USER_STOPPED:
-                return "用户停止";
+                return I18n.t("用户停止");
             case ApplicationExitInfo.REASON_DEPENDENCY_DIED:
-                return "依赖进程退出";
+                return I18n.t("依赖进程退出");
             case ApplicationExitInfo.REASON_OTHER:
-                return "系统终止(OTHER)";
+                return I18n.t("系统终止(OTHER)");
             case 14: // ApplicationExitInfo.REASON_FREEZER (API 33+)
-                return "系统冻结(FREEZER)";
+                return I18n.t("系统冻结(FREEZER)");
             case 15: // ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE (API 34+)
-                return "包状态变更";
+                return I18n.t("包状态变更");
             case 16: // ApplicationExitInfo.REASON_PACKAGE_UPDATED (API 34+)
-                return "应用更新";
+                return I18n.t("应用更新");
             default:
-                return "未知(" + reason + ")";
+                return I18n.t("未知(" + reason + ")");
         }
     }
 }

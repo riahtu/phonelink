@@ -1,14 +1,16 @@
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync } from 'node:fs';
-import { extname, join, resolve, dirname } from 'node:path';
+import { createReadStream, readFileSync, existsSync, statSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { extname, join, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { loadConfig } from './config.js';
 import { createStore } from './store.js';
-import { createAuthManager } from './auth.js';
+import { createAuthManager, isSameOrigin } from './auth.js';
 import { createHostManager } from './host-manager.js';
 import { createMediaBridge } from './media-bridge.js';
+import { localizePayload, pickLocale, sendLocalized, translate } from './i18n.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
@@ -58,7 +60,7 @@ const MIME = {
 };
 
 function sendJson(res, status, payload, extraHeaders = {}) {
-  const body = JSON.stringify(payload);
+  const body = JSON.stringify(localizePayload(payload, res.locale));
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -66,6 +68,16 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   });
   res.end(body);
 }
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'microphone=(self), camera=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; " +
+    "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+};
 
 async function readJsonBody(req, limit = 65536) {
   const chunks = [];
@@ -77,20 +89,48 @@ async function readJsonBody(req, limit = 65536) {
   }
   const text = Buffer.concat(chunks).toString('utf8').trim();
   if (!text) return {};
-  const parsed = JSON.parse(text);
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('请求体必须为 JSON 对象');
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('请求体必须为 JSON 对象');
   return parsed;
 }
 
+/** The Host header is untrusted input: never build URLs from it, and never throw. */
+function parseRequestUrl(req) {
+  try {
+    return new URL(req.url || '/', 'http://localhost');
+  } catch {
+    return null;
+  }
+}
+
+function decodeSegment(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new Error('profileId 格式无效');
+  }
+}
+
 export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
   const clients = new Set();
+  const defaultLocale = config.server.locale ?? 'zh';
   const store = createStore(config.telephony.stateDbPath);
   const auth = createAuthManager(config, store, { sessionTtlMs });
 
   function broadcast(payload) {
-    const text = JSON.stringify(payload);
+    const byLocale = new Map(); // serialize once per language, not once per client
     for (const ws of clients) {
       if (ws.authenticated && ws.readyState === 1 && ws.bufferedAmount < 1048576) {
+        let text = byLocale.get(ws.locale);
+        if (text === undefined) {
+          text = JSON.stringify(localizePayload(payload, ws.locale));
+          byLocale.set(ws.locale, text);
+        }
         ws.send(text);
       }
     }
@@ -98,6 +138,25 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 
   const hostManager = createHostManager(config, { broadcast, store, enableWebRtc });
   const mediaBridge = createMediaBridge(config, hostManager, broadcast);
+
+  const staticCache = new Map(); // path -> { mtimeMs, etag, body, gzip }
+
+  function readStatic(filePath) {
+    const st = statSync(filePath);
+    const cached = staticCache.get(filePath);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached;
+    const body = readFileSync(filePath);
+    const compressible = /\.(html|js|css|json|svg|txt|webmanifest)$/.test(filePath) && body.length > 1024;
+    const entry = {
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      etag: `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`,
+      body,
+      gzip: compressible ? gzipSync(body, { level: 9 }) : null,
+    };
+    staticCache.set(filePath, entry);
+    return entry;
+  }
 
   function serveStatic(req, res, pathname) {
     if (!existsSync(DIST_DIR)) {
@@ -108,9 +167,9 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
     const cleanPath = pathname === '/' ? '/index.html' : pathname;
     const candidate = resolve(DIST_DIR, '.' + cleanPath);
     let filePath = null;
-    if (candidate.startsWith(DIST_DIR) && existsSync(candidate) && statSync(candidate).isFile()) {
+    if (candidate.startsWith(DIST_DIR + sep) && existsSync(candidate) && statSync(candidate).isFile()) {
       filePath = candidate;
-    } else if (!pathname.startsWith('/api/') && !pathname.startsWith('/ws/')) {
+    } else if (!/^\/(api|ws|assets)\//.test(pathname)) {
       const indexHtml = join(DIST_DIR, 'index.html');
       if (existsSync(indexHtml)) filePath = indexHtml;
     }
@@ -120,17 +179,37 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
       return;
     }
     const ext = extname(filePath);
-    const cacheControl = ext === '.html' || ext === '.webmanifest' ? 'no-cache' : 'public, max-age=31536000, immutable';
-    res.writeHead(200, {
+    // Only Vite's content-hashed files may be cached forever; icons and the manifest must revalidate.
+    const immutable = filePath.startsWith(join(DIST_DIR, 'assets') + sep);
+    const file = readStatic(filePath);
+    const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': cacheControl,
-    });
-    res.end(readFileSync(filePath));
+      'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ETag: file.etag,
+      ...SECURITY_HEADERS,
+    };
+    if (req.headers['if-none-match'] === file.etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    const useGzip = file.gzip && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+    const body = useGzip ? file.gzip : file.body;
+    if (file.gzip) headers.Vary = 'Accept-Encoding';
+    if (useGzip) headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = String(body.length);
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : body);
   }
 
   const server = createServer(async (req, res) => {
+    res.locale = pickLocale(req.headers['accept-language'], defaultLocale);
     try {
-      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      const url = parseRequestUrl(req);
+      if (!url) {
+        sendJson(res, 400, { ok: false, error: '请求格式无效' });
+        return;
+      }
       const pathname = url.pathname;
 
       if (req.method === 'GET' && pathname === '/health') {
@@ -157,7 +236,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 
       if (req.method === 'POST' && pathname === '/api/auth/login') {
         const body = await readJsonBody(req);
-        const result = auth.login(req, {
+        const result = await auth.login(req, {
           username: body.username,
           password: body.password,
           persistent: body.persistent === true,
@@ -224,14 +303,15 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
             sendJson(res, 404, { ok: false, error: '客户端 APK 尚未构建，请在服务端运行 ./scripts/build-client.sh' });
             return;
           }
-          const buf = readFileSync(apk.filePath);
           res.writeHead(200, {
             'Content-Type': 'application/vnd.android.package-archive',
-            'Content-Length': String(buf.length),
+            'Content-Length': String(apk.size),
             'Content-Disposition': `attachment; filename="${apk.filename}"`,
             'Cache-Control': 'no-store',
           });
-          res.end(buf);
+          createReadStream(apk.filePath)
+            .on('error', () => res.destroy())
+            .pipe(res);
           return;
         }
 
@@ -256,7 +336,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 
         const profileSwitchMatch = subPath.match(/^profiles\/([^/]+)\/switch$/);
         if (req.method === 'POST' && profileSwitchMatch) {
-          const profileId = decodeURIComponent(profileSwitchMatch[1]);
+          const profileId = decodeSegment(profileSwitchMatch[1]);
           const body = await readJsonBody(req);
           const result = await hostManager.switchProfile(hostId, profileId, {
             confirm: body.confirm === true,
@@ -269,7 +349,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 
         const profileMatch = subPath.match(/^profiles\/([^/]+)$/);
         if (req.method === 'PUT' && profileMatch) {
-          const profileId = decodeURIComponent(profileMatch[1]);
+          const profileId = decodeSegment(profileMatch[1]);
           const body = await readJsonBody(req);
           const profile = hostManager.upsertProfile(hostId, profileId, body);
           sendJson(res, 200, { ok: true, profile });
@@ -277,7 +357,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
         }
 
         if (req.method === 'DELETE' && profileMatch) {
-          const profileId = decodeURIComponent(profileMatch[1]);
+          const profileId = decodeSegment(profileMatch[1]);
           const deleted = hostManager.deleteProfile(hostId, profileId);
           sendJson(res, 200, { ok: true, deleted });
           return;
@@ -298,6 +378,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
           const limit = Number(url.searchParams.get('limit') || 30);
           const beforeId = Number(url.searchParams.get('beforeId') || 0);
           const number = (url.searchParams.get('number') || '').trim();
+          const thread = (url.searchParams.get('thread') || '').trim();
           const q = (url.searchParams.get('q') || '').trim();
           const localProfileId = (url.searchParams.get('localProfileId') || '').trim();
           const localNumber = (url.searchParams.get('localNumber') || '').trim();
@@ -307,7 +388,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
             if (beforeId > 0) args.beforeId = beforeId;
             await hostManager.request(hostId, { id: randomUUID(), op: 'history', args });
           }
-          const data = hostManager.listSms(hostId, { limit, beforeId, number, q, localProfileId, localNumber });
+          const data = hostManager.listSms(hostId, { limit, beforeId, number, thread, q, localProfileId, localNumber });
           sendJson(res, 200, { ok: true, ...data });
           return;
         }
@@ -379,8 +460,15 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
       res.writeHead(405);
       res.end();
     } catch (error) {
-      const status = error.message.startsWith('未知线路') ? 404 : 400;
-      sendJson(res, status, { ok: false, error: error.message });
+      // Programming errors are logged in full and reported generically instead of leaking internals.
+      const internal = error instanceof TypeError || error instanceof ReferenceError || error?.code === 'ERR_SQLITE_ERROR';
+      if (internal) console.error(`[http] ${req.method} ${String(req.url).split('?')[0]}`, error);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      const status = internal ? 500 : error.message.startsWith('未知线路') ? 404 : 400;
+      sendJson(res, status, { ok: false, error: internal ? '服务器内部错误' : error.message });
     }
   });
 
@@ -392,18 +480,19 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
   });
 
   function sendClientReady(ws) {
-    ws.send(
-      JSON.stringify({
-        t: 'ready',
-        hosts: hostManager.listHosts(),
-        media: mediaBridge.allStates(),
-        iceServers: config.telephony.iceServers,
-      })
-    );
+    sendLocalized(ws, {
+      t: 'ready',
+      hosts: hostManager.listHosts(),
+      media: mediaBridge.allStates(),
+      iceServers: config.telephony.iceServers,
+    });
   }
 
   clientWss.on('connection', (ws, req) => {
-    const cookieSession = auth.getSessionFromRequest(req);
+    // Without this listener one malformed frame would crash the whole process; `close` always follows.
+    ws.on('error', () => {});
+    ws.locale = pickLocale(parseRequestUrl(req)?.searchParams.get('lang') || req.headers['accept-language'], defaultLocale);
+    const cookieSession = isSameOrigin(req) ? auth.getSessionFromRequest(req) : null;
     ws.authenticated = Boolean(cookieSession);
     ws.sessionId = cookieSession?.id ?? null;
     ws.alive = true;
@@ -454,12 +543,13 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
         if (!ws.authenticated) {
           const verified = msg.t === 'auth' ? auth.verifyClientToken(msg.token) : null;
           if (!verified) {
-            ws.send(JSON.stringify({ t: 'auth_error', error: '未授权' }));
+            sendLocalized(ws, { t: 'auth_error', error: '未授权' });
             ws.close(4003, 'Unauthorized');
             return;
           }
           ws.authenticated = true;
           ws.sessionId = verified.sessionId;
+          ws.locale = pickLocale(msg.lang, ws.locale);
           clearTimeout(authTimeout);
           sendClientReady(ws);
           return;
@@ -470,6 +560,12 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
           return;
         }
 
+        if (msg.t === 'lang') {
+          ws.locale = pickLocale(msg.lang, ws.locale);
+          sendClientReady(ws);
+          return;
+        }
+
         if (msg.t === 'request') {
           const hostId = msg.hostId;
           try {
@@ -477,9 +573,9 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
               mediaBridge.beforeCall(hostId, ws);
             }
             const data = await hostManager.request(hostId, msg, true);
-            ws.send(JSON.stringify({ t: 'result', id: msg.id, hostId, ok: true, data }));
+            sendLocalized(ws, { t: 'result', id: msg.id, hostId, ok: true, data });
           } catch (error) {
-            ws.send(JSON.stringify({ t: 'result', id: msg.id ?? '', hostId: hostId ?? '', ok: false, error: error.message }));
+            sendLocalized(ws, { t: 'result', id: msg.id ?? '', hostId: hostId ?? '', ok: false, error: error.message });
           }
           return;
         }
@@ -489,7 +585,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
           try {
             if (msg.op === 'start') {
               const sdp = await mediaBridge.start(hostId, ws, msg.sdp);
-              ws.send(JSON.stringify({ t: 'media', hostId, event: 'answer', sdp }));
+              sendLocalized(ws, { t: 'media', hostId, event: 'answer', sdp });
             } else if (msg.op === 'candidate') {
               await mediaBridge.candidate(hostId, ws, msg.candidate);
             } else if (msg.op === 'diagnostics') {
@@ -500,18 +596,23 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
               throw new Error('未知媒体操作');
             }
           } catch (error) {
-            ws.send(JSON.stringify({ t: 'media', hostId: hostId ?? '', event: 'error', message: error.message }));
+            sendLocalized(ws, { t: 'media', hostId: hostId ?? '', event: 'error', message: error.message });
           }
           return;
         }
       } catch (error) {
-        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'error', message: error.message }));
+        if (ws.readyState === 1) sendLocalized(ws, { t: 'error', message: error.message });
       }
     });
   });
 
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    socket.on('error', () => socket.destroy());
+    const url = parseRequestUrl(req);
+    if (!url) {
+      socket.destroy();
+      return;
+    }
     if (url.pathname === '/ws/host') {
       hostWss.handleUpgrade(req, socket, head, ws => hostWss.emit('connection', ws, req));
     } else if (url.pathname === '/ws/client') {
@@ -556,7 +657,24 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const configPath = process.env.PHONELINK_CONFIG || 'config.yaml';
-  const config = loadConfig(configPath, PROJECT_ROOT);
+  let config;
+  try {
+    config = loadConfig(configPath, PROJECT_ROOT);
+  } catch (error) {
+    const locale = pickLocale(process.env.PHONELINK_LANG, 'th');
+    if (error?.code === 'ENOENT') {
+      const missing = {
+        th: 'ไม่พบไฟล์ตั้งค่า ให้รัน npm run setup เพื่อสร้างไฟล์ config.yaml ก่อน',
+        en: 'Config file not found. Run npm run setup to create config.yaml first',
+        zh: '找不到配置文件，请先运行 npm run setup 生成 config.yaml',
+      };
+      console.error(`[phonelink] ${missing[locale]} (${configPath})`);
+      process.exit(78);
+    }
+    const hint = { th: 'เริ่มเซิร์ฟเวอร์ไม่ได้ ไฟล์ตั้งค่ามีปัญหา', en: 'Cannot start: configuration problem', zh: '无法启动，配置有误' };
+    console.error(`[phonelink] ${hint[locale]} (${configPath}): ${translate(error.message, locale)}`);
+    process.exit(78);
+  }
   const app = createApp(config);
   await app.start();
   let shuttingDown = false;

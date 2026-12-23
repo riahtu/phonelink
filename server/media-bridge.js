@@ -3,6 +3,7 @@ import wrtc from '@roamhq/wrtc';
 import { PcmMeter, inboundAudioStats, validateCapture } from './diagnostics.js';
 import { callAnswered, callPresent, PcmPlayout } from './call.js';
 import { PcmResampler } from './resampler.js';
+import { sendLocalized, translate } from './i18n.js';
 
 const { RTCPeerConnection, MediaStream } = wrtc;
 const { RTCAudioSource, RTCAudioSink } = wrtc.nonstandard;
@@ -47,7 +48,7 @@ export function createMediaBridge(config, hostManager, broadcast) {
     current.pc.onicecandidate = null;
     current.pc.close();
     void hostManager.stopMedia(hostId);
-    console.info(`[media:${hostId}] ended`, reason, {
+    console.info(`[media:${hostId}] ended`, translate(reason, config.server?.locale), {
       downlinkFrames: current.downlinkFrames,
       uplinkFrames: current.uplinkFrames,
       gatedFrames: current.gatedFrames,
@@ -55,7 +56,7 @@ export function createMediaBridge(config, hostManager, broadcast) {
     });
     try {
       if (current.client.readyState === 1) {
-        current.client.send(JSON.stringify({ t: 'media', hostId, event: 'ended', message: reason }));
+        sendLocalized(current.client, { t: 'media', hostId, event: 'ended', message: reason });
       }
     } catch {}
     emit(hostId);

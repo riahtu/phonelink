@@ -25,19 +25,19 @@ final class NotificationHelper {
 
         NotificationChannel keepAlive = new NotificationChannel(
             CHANNEL_KEEPALIVE,
-            "后台保活连接",
+            I18n.t("后台保活连接"),
             NotificationManager.IMPORTANCE_LOW
         );
-        keepAlive.setDescription("维持与 PhoneLink 服务端的长连接，确保来电与短信及时送达");
+        keepAlive.setDescription(I18n.t("维持与 PhoneLink 服务端的长连接，确保来电与短信及时送达"));
         keepAlive.setShowBadge(false);
         nm.createNotificationChannel(keepAlive);
 
         NotificationChannel call = new NotificationChannel(
             CHANNEL_INCOMING_CALL,
-            "远程来电提醒",
+            I18n.t("远程来电提醒"),
             NotificationManager.IMPORTANCE_HIGH
         );
-        call.setDescription("来电时全屏亮屏弹出接听界面并响铃");
+        call.setDescription(I18n.t("来电时全屏亮屏弹出接听界面并响铃"));
         call.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         call.enableVibration(true);
         call.setVibrationPattern(new long[]{0, 800, 600, 800});
@@ -51,10 +51,10 @@ final class NotificationHelper {
 
         NotificationChannel msg = new NotificationChannel(
             CHANNEL_MESSAGE,
-            "短信与线路提醒",
+            I18n.t("短信与线路提醒"),
             NotificationManager.IMPORTANCE_HIGH
         );
-        msg.setDescription("新短信与托管线路状态变更通知");
+        msg.setDescription(I18n.t("新短信与托管线路状态变更通知"));
         msg.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         msg.enableVibration(true);
         AudioAttributes msgAttrs = new AudioAttributes.Builder()
@@ -76,8 +76,8 @@ final class NotificationHelper {
         );
         Notification.Builder builder = new Notification.Builder(ctx, CHANNEL_KEEPALIVE)
             .setSmallIcon(R.drawable.ic_phone)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle(I18n.t(title))
+            .setContentText(I18n.t(text))
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -119,14 +119,14 @@ final class NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        String displayNum = (number == null || number.isEmpty()) ? "未知号码" : number;
+        String displayNum = (number == null || number.isEmpty()) ? I18n.t("未知号码") : number;
         String displayText = (detail == null || detail.isEmpty())
-            ? ("线路：" + (hostName != null ? hostName : hostId))
-            : detail;
+            ? I18n.t("线路：" + (hostName != null ? hostName : hostId))
+            : I18n.t(detail);
 
         Notification.Builder builder = new Notification.Builder(ctx, CHANNEL_INCOMING_CALL)
             .setSmallIcon(R.drawable.ic_phone)
-            .setContentTitle("PhoneLink 来电 · " + displayNum)
+            .setContentTitle(I18n.t("PhoneLink 来电 · " + displayNum))
             .setContentText(displayText)
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -134,8 +134,8 @@ final class NotificationHelper {
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPi, true)
             .setContentIntent(fullScreenPi)
-            .addAction(new Notification.Action.Builder(null, "接听", answerPi).build())
-            .addAction(new Notification.Action.Builder(null, "挂断", rejectPi).build());
+            .addAction(new Notification.Action.Builder(null, I18n.t("接听"), answerPi).build())
+            .addAction(new Notification.Action.Builder(null, I18n.t("挂断"), rejectPi).build());
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);

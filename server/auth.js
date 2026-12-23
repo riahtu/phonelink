@@ -23,7 +23,12 @@ export function parseCookies(cookieHeader) {
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) result[key] = decodeURIComponent(val);
+    if (!key) continue;
+    try {
+      result[key] = decodeURIComponent(val);
+    } catch {
+      // A malformed cookie must never throw: this also runs inside WebSocket event handlers.
+    }
   }
   return result;
 }
@@ -45,14 +50,47 @@ export function buildSessionCookie(value, { maxAgeSeconds, secure }) {
   return parts.join('; ');
 }
 
+function isLocalProxy(address) {
+  const ip = address.replace(/^::ffff:/i, '');
+  return (
+    ip === '::1' ||
+    /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) ||
+    /^f[cd][0-9a-f]{2}:/i.test(ip)
+  );
+}
+
+/**
+ * Address used for login rate limiting. Forwarding headers are honoured only when the TCP peer is a
+ * local / private reverse proxy, and only the entry appended by that proxy (the last one) is trusted:
+ * earlier entries are supplied by the caller and would let an attacker rotate addresses.
+ */
 export function clientIp(req) {
-  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const peer = req.socket?.remoteAddress || '';
+  if (peer && !isLocalProxy(peer)) return peer;
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim();
   const real = String(req.headers['x-real-ip'] || '').trim();
-  return xff || real || req.socket?.remoteAddress || 'unknown';
+  return forwarded || real || peer || 'unknown';
+}
+
+/** Reject cookie-authenticated WebSockets opened by another site. Native clients send no Origin. */
+export function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).hostname === new URL(`http://${req.headers.host}`).hostname;
+  } catch {
+    return false;
+  }
 }
 
 export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS } = {}) {
   const failures = new Map(); // ip -> timestamp[]
+
+  function sweepFailures(now) {
+    for (const [ip, list] of failures) {
+      if (now - list.at(-1) >= RATE_WINDOW_MS) failures.delete(ip);
+    }
+  }
 
   function pruneFailures(ip, now) {
     const list = failures.get(ip);
@@ -109,7 +147,7 @@ export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS
       return { ok: false };
     },
 
-    login(req, { username, password, persistent = false }) {
+    async login(req, { username, password, persistent = false }) {
       if (!this.isConfigured()) {
         return {
           ok: false,
@@ -119,6 +157,7 @@ export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS
       }
       const ip = clientIp(req);
       const now = Date.now();
+      if (failures.size > 1000) sweepFailures(now);
       const recent = pruneFailures(ip, now);
       if (recent.length >= RATE_MAX_FAILURES) {
         const retryAfter = Math.ceil((RATE_WINDOW_MS - (now - recent[0])) / 1000);
@@ -139,11 +178,12 @@ export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS
         failures.set(ip, recent);
         return { ok: false, status: 401, error: '用户名或密码错误' };
       }
+      // Count the attempt before the async hash check so parallel requests cannot exceed the limit.
+      recent.push(now);
+      failures.set(ip, recent);
       const userOk = safeEqual(username.trim(), config.admin.username);
-      const passOk = verifyBcryptPassword(password, config.admin.passwordHash);
+      const passOk = await verifyBcryptPassword(password, config.admin.passwordHash);
       if (!userOk || !passOk) {
-        recent.push(now);
-        failures.set(ip, recent);
         return { ok: false, status: 401, error: '用户名或密码错误' };
       }
       failures.delete(ip);

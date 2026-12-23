@@ -3,6 +3,7 @@ import { useClient } from './client';
 import type { CaptureDiagnostics } from './types';
 import { microphoneError } from './sound';
 import { getNativeSpeakerphone, isNativeApp, setNativeCallAudioActive, setNativeSpeakerphone } from './native';
+import { t } from './i18n';
 
 interface CellularAudioValue {
   phase: 'idle' | 'connecting' | 'active';
@@ -52,7 +53,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
     generation.current++;
     serverReady.current = false;
     playbackReady.current = false;
-    readyWait.current?.reject(new Error(message || '语音准备已取消'));
+    readyWait.current?.reject(new Error(message || t('语音准备已取消')));
     readyWait.current = null;
     if (timer.current) clearTimeout(timer.current);
     if (diagnosticTimer.current) clearTimeout(diagnosticTimer.current);
@@ -104,7 +105,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
             .setRemoteDescription({ type: 'answer', sdp: event.sdp })
             .then(async () => {
               if (!['sendrecv', 'sendonly'].includes(transceiver.current?.currentDirection ?? '')) {
-                throw new Error('WebRTC 没有协商上行发送方向，未拨号或接听');
+                throw new Error(t('WebRTC 没有协商上行发送方向，未拨号或接听'));
               }
               for (const candidate of incoming.current.splice(0)) await peer.addIceCandidate(candidate);
               for (const candidate of outgoing.current.splice(0)) {
@@ -146,7 +147,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
     async (targetHostId: string) => {
       if (pc.current) {
         if (hostIdRef.current === targetHostId && serverReady.current && pc.current.connectionState === 'connected') return;
-        throw new Error('语音正在准备，请稍候');
+        throw new Error(t('语音正在准备，请稍候'));
       }
       setNotice(null);
       setPhase('connecting');
@@ -157,7 +158,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
       const attempt = ++generation.current;
 
       try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('麦克风需要 HTTPS 安全来源');
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('麦克风需要 HTTPS 安全来源'));
         const stream = await navigator.mediaDevices
           .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
           .catch(error => {
@@ -165,7 +166,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
           });
         if (attempt !== generation.current) {
           stream.getTracks().forEach(t => t.stop());
-          throw new Error('语音准备已取消');
+          throw new Error(t('语音准备已取消'));
         }
         mic.current = stream;
         processing.current = true;
@@ -178,10 +179,10 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
         playback.autoplay = true;
 
         const track = stream.getAudioTracks()[0];
-        if (!track || track.readyState !== 'live') throw new Error('麦克风没有可用音轨');
+        if (!track || track.readyState !== 'live') throw new Error(t('麦克风没有可用音轨'));
         track.enabled = true;
         transceiver.current = peer.addTransceiver(track, { direction: 'sendrecv', streams: [stream] });
-        if (transceiver.current.sender.track !== track) throw new Error('麦克风未绑定 WebRTC 发送端');
+        if (transceiver.current.sender.track !== track) throw new Error(t('麦克风未绑定 WebRTC 发送端'));
 
         const diagnose = async () => {
           try {
@@ -225,7 +226,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
               markReady();
             })
             .catch(() => {
-              reset('声音播放被浏览器拦截，未拨号或接听');
+              reset(t('声音播放被浏览器拦截，未拨号或接听'));
               sendMedia({ t: 'media', hostId: targetHostId, op: 'stop' });
             });
         };
@@ -243,20 +244,20 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
           if (peer.connectionState === 'connected') markReady();
           if (['failed', 'closed'].includes(peer.connectionState)) {
             stop();
-            setNotice('蜂窝语音连接失败，请检查网络与 TURN');
+            setNotice(t('蜂窝语音连接失败，请检查网络与 TURN'));
           }
         };
 
         await peer.setLocalDescription(await peer.createOffer());
         if (!sendMedia({ t: 'media', hostId: targetHostId, op: 'start', sdp: peer.localDescription!.sdp })) {
-          throw new Error('服务端连接已断开');
+          throw new Error(t('服务端连接已断开'));
         }
 
         await new Promise<void>((resolve, reject) => {
           readyWait.current = { resolve, reject };
           timer.current = window.setTimeout(() => {
             stop();
-            setNotice('语音准备超时，未拨号或接听，请检查网络与麦克风权限');
+            setNotice(t('语音准备超时，未拨号或接听，请检查网络与麦克风权限'));
           }, 30000);
           markReady();
         });
@@ -280,7 +281,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
         audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
       const track = replacement.getAudioTracks()[0];
-      if (!track || track.readyState !== 'live') throw new Error('新麦克风音轨不可用');
+      if (!track || track.readyState !== 'live') throw new Error(t('新麦克风音轨不可用'));
       if (pc.current !== peer) {
         replacement.getTracks().forEach(t => t.stop());
         return;
@@ -295,7 +296,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
       mic.current = replacement;
       processing.current = false;
       setMuted(false);
-      setNotice('已重新采集麦克风并关闭语音处理，请说话确认上行电平。');
+      setNotice(t('已重新采集麦克风并关闭语音处理，请说话确认上行电平。'));
     } catch (error) {
       replacement?.getTracks().forEach(t => t.stop());
       setNotice(microphoneError(error));
