@@ -71,8 +71,24 @@ jobs:
           java -cp /tmp/java-tests/audio AudioPolicyRouteTest
           javac -d /tmp/java-tests/oem client/app/src/main/java/app/phonelink/client/OemProfile.java tests/java/OemProfileTest.java
           java -cp /tmp/java-tests/oem OemProfileTest
+          mkdir -p /tmp/java-tests/i18n
+          javac -encoding UTF-8 -d /tmp/java-tests/i18n client/app/src/main/java/app/phonelink/client/I18n.java host/app/src/main/java/app/phonelink/host/I18n.java tests/java/I18nTest.java
+          java -cp /tmp/java-tests/i18n I18nTest
+
+      - name: Prepare APK signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PHONELINK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/phonelink.jks"
+            echo "PHONELINK_KEYSTORE=$RUNNER_TEMP/phonelink.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::PHONELINK_KEYSTORE_BASE64 is not set. APKs use a throwaway key, so users must uninstall before each update."
+          fi
 
       - name: Build Android Client & Host APKs
+        env:
+          PHONELINK_KEYSTORE_PASSWORD: ${{ secrets.PHONELINK_KEYSTORE_PASSWORD }}
         run: |
           chmod +x scripts/build-client.sh scripts/build-host.sh client/gradlew host/gradlew
           ./scripts/build-client.sh
@@ -121,17 +137,17 @@ jobs:
           prerelease: ${{ steps.pkg.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
           body: |
-            ## 安装包与镜像
+            ## ไฟล์ติดตั้ง
 
-            - **Docker 镜像（`linux/amd64` + `linux/arm64`）**：
+            - **Docker image (`linux/amd64` + `linux/arm64`)**
               ```bash
               docker pull ghcr.io/${{ github.repository }}:${{ steps.pkg.outputs.tag_name }}
               ```
-            - **主力机客户端 APK**：`phonelink-client-v${{ steps.pkg.outputs.client_ver }}.apk`（Android 全厂商保活引导 + 锁屏全屏来电 + WebView 控制台）
-            - **备用机托管端 APK**：`phonelink-host-v${{ steps.pkg.outputs.host_ver }}.apk`（`arm64-v8a`，插卡备用机特权进程；安装后需通过 USB 执行 `adb shell "$(cat activate-host.sh)"` 激活）
-            - **校验文件**：`SHA256SUMS.txt`
+            - **แอปเครื่องหลัก**: `phonelink-client-v${{ steps.pkg.outputs.client_ver }}.apk`
+            - **แอปโฮสต์ (เครื่องที่ใส่ซิม)**: `phonelink-host-v${{ steps.pkg.outputs.host_ver }}.apk` (`arm64-v8a`, Android 12+) ติดตั้งแล้วต้องเปิดสิทธิ์ผ่าน USB ด้วย `adb shell "$(cat activate-host.sh)"`
+            - **ไฟล์ตรวจสอบ**: `SHA256SUMS.txt`
 
-            > 所有 Release 产物均在 GitHub Actions 洁净环境中构建，不包含任何私有服务器地址或凭据。
+            > ดูวิธีติดตั้งใน `docs/MANUAL.th.md`
           files: |
             release-assets/phonelink-client-v*.apk
             release-assets/phonelink-host-v*.apk

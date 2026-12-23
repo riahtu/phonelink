@@ -69,7 +69,7 @@ public class SettingsActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText(loggedIn ? "后台保活与锁屏来电引导" : "登录 PhoneLink");
+        title.setText(I18n.t(loggedIn ? "后台保活与锁屏来电引导" : "登录 PhoneLink"));
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -103,14 +103,14 @@ public class SettingsActivity extends Activity {
             root.addView(loginBtn, marginTop(dp(16)));
         } else {
             smsCheck = new CheckBox(this);
-            smsCheck.setText("新短信系统通知提醒");
+            smsCheck.setText(I18n.t("新短信系统通知提醒"));
             smsCheck.setTextColor(Color.WHITE);
             smsCheck.setChecked(cfg.notifySms);
             smsCheck.setOnCheckedChangeListener((b, c) -> ClientConfig.saveNotificationPrefs(this, smsCheck.isChecked(), offlineCheck.isChecked()));
             root.addView(smsCheck);
 
             offlineCheck = new CheckBox(this);
-            offlineCheck.setText("托管线路掉线/恢复提醒");
+            offlineCheck.setText(I18n.t("托管线路掉线/恢复提醒"));
             offlineCheck.setTextColor(Color.WHITE);
             offlineCheck.setChecked(cfg.notifyOffline);
             offlineCheck.setOnCheckedChangeListener((b, c) -> ClientConfig.saveNotificationPrefs(this, smsCheck.isChecked(), offlineCheck.isChecked()));
@@ -119,14 +119,14 @@ public class SettingsActivity extends Activity {
             OemProfile profile = OemKeepAliveHelper.currentProfile();
 
             TextView guideTitle = new TextView(this);
-            guideTitle.setText(profile.guideTitle);
+            guideTitle.setText(I18n.t(profile.guideTitle));
             guideTitle.setTextColor(Color.parseColor("#38BDF8"));
             guideTitle.setTextSize(15);
             guideTitle.setTypeface(Typeface.DEFAULT_BOLD);
             root.addView(guideTitle, marginTop(dp(20)));
 
             TextView guideDesc = new TextView(this);
-            guideDesc.setText(profile.guideSummary);
+            guideDesc.setText(I18n.t(profile.guideSummary));
             guideDesc.setTextColor(Color.parseColor("#94A3B8"));
             guideDesc.setTextSize(13);
             root.addView(guideDesc, marginTop(dp(6)));
@@ -134,7 +134,7 @@ public class SettingsActivity extends Activity {
             Button batteryBtn = makeButton(profile.batteryButtonText, "#1E293B");
             batteryBtn.setOnClickListener(v -> {
                 if (!OemKeepAliveHelper.openBatteryOptimization(this)) {
-                    Toast.makeText(this, "未能直达电池设置页，已跳转应用详情", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, I18n.t("未能直达电池设置页，已跳转应用详情"), Toast.LENGTH_SHORT).show();
                     OemKeepAliveHelper.openAppDetails(this);
                 }
             });
@@ -144,7 +144,7 @@ public class SettingsActivity extends Activity {
             autoStartBtn.setOnClickListener(v -> {
                 boolean direct = OemKeepAliveHelper.openAutoStartOrBackgroundSettings(this);
                 if (!direct && profile.vendor != OemProfile.Vendor.GENERIC) {
-                    Toast.makeText(this, "未能直达厂商自启动页，已跳转应用详情", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, I18n.t("未能直达厂商自启动页，已跳转应用详情"), Toast.LENGTH_SHORT).show();
                 }
             });
             root.addView(autoStartBtn, marginTop(dp(8)));
@@ -162,7 +162,7 @@ public class SettingsActivity extends Activity {
             root.addView(notifBtn, marginTop(dp(8)));
 
             TextView hintText = new TextView(this);
-            hintText.setText(profile.recentTaskHint);
+            hintText.setText(I18n.t(profile.recentTaskHint));
             hintText.setTextColor(Color.parseColor("#94A3B8"));
             hintText.setTextSize(12);
             root.addView(hintText, marginTop(dp(10)));
@@ -177,7 +177,7 @@ public class SettingsActivity extends Activity {
                 } else {
                     startService(test);
                 }
-                Toast.makeText(this, "已预约：5 秒后将触发全屏来电，请现在按电源键锁屏测试", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, I18n.t("已预约：5 秒后将触发全屏来电，请现在按电源键锁屏测试"), Toast.LENGTH_LONG).show();
             });
             root.addView(testCallBtn, marginTop(dp(18)));
         }
@@ -191,11 +191,11 @@ public class SettingsActivity extends Activity {
         String username = usernameInput.getText().toString().trim();
         String password = passwordInput.getText().toString();
         if (origin.isEmpty() || username.isEmpty() || password.isEmpty()) {
-            Toast.makeText(this, "请填写服务端地址、用户名和密码", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, I18n.t("请填写服务端地址、用户名和密码"), Toast.LENGTH_SHORT).show();
             return;
         }
         loginBtn.setEnabled(false);
-        loginBtn.setText("正在登录…");
+        loginBtn.setText(I18n.t("正在登录…"));
 
         new Thread(() -> {
             try {
@@ -206,6 +206,7 @@ public class SettingsActivity extends Activity {
 
                 Request req = new Request.Builder()
                     .url(origin + "/api/auth/login")
+                    .header("Accept-Language", I18n.language())
                     .post(RequestBody.create(body.toString(), JSON))
                     .build();
 
@@ -229,7 +230,7 @@ public class SettingsActivity extends Activity {
                     KeepAliveService.reconnect(this);
                     runOnUiThread(() -> {
                         passwordInput.setText("");
-                        Toast.makeText(this, "登录成功", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, I18n.t("登录成功"), Toast.LENGTH_SHORT).show();
                         setResult(RESULT_OK);
                         finish();
                     });
@@ -243,14 +244,14 @@ public class SettingsActivity extends Activity {
 
     private void onLoginFailed(String message) {
         loginBtn.setEnabled(true);
-        loginBtn.setText("登录并进入控制台");
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        loginBtn.setText(I18n.t("登录并进入控制台"));
+        Toast.makeText(this, I18n.t(message), Toast.LENGTH_LONG).show();
     }
 
     private void refreshDiagnostics() {
         ClientConfig cfg = ClientConfig.load(this);
         if (!cfg.isReady()) {
-            diagText.setText("登录一次即签发 365 天设备 Token，自动打通后台保活与控制台。");
+            diagText.setText(I18n.t("登录一次即签发 365 天设备 Token，自动打通后台保活与控制台。"));
             return;
         }
         OemProfile profile = OemKeepAliveHelper.currentProfile();
@@ -260,22 +261,22 @@ public class SettingsActivity extends Activity {
         boolean fsiOk = OemKeepAliveHelper.canUseFullScreenIntent(this);
         String exits = ExitReasonHelper.formatRecentExits(this, 3);
         StringBuilder sb = new StringBuilder();
-        sb.append("适配系统：").append(profile.displayName)
+        sb.append(I18n.t("适配系统：")).append(I18n.t(profile.displayName))
             .append(" (Android ").append(Build.VERSION.RELEASE).append(")")
-            .append("\n保活状态：").append(KeepAliveService.getStatusText())
-            .append("\n").append(profile.batteryLabel).append(batteryOk ? "已开启" : "未开启")
-            .append(" · 系统通知：").append(notifOk ? "已开启" : "已关闭")
-            .append(" · 全屏来电：").append(fsiOk ? "已允许" : "未允许");
+            .append('\n').append(I18n.t("保活状态：")).append(KeepAliveService.getStatusText())
+            .append("\n").append(I18n.t(profile.batteryLabel)).append(I18n.t(batteryOk ? "已开启" : "未开启"))
+            .append(I18n.t(" · 系统通知：")).append(I18n.t(notifOk ? "已开启" : "已关闭"))
+            .append(I18n.t(" · 全屏来电：")).append(I18n.t(fsiOk ? "已允许" : "未允许"));
         if (bgRestricted) {
-            sb.append("\n警告：系统已将本应用设为「受限后台」，请在电池设置中改为无限制");
+            sb.append("\n" + I18n.t("警告：系统已将本应用设为「受限后台」，请在电池设置中改为无限制"));
         }
-        sb.append("\n最近退出原因：\n").append(exits);
+        sb.append("\n" + I18n.t("最近退出原因：") + "\n").append(exits);
         diagText.setText(sb.toString());
     }
 
     private TextView makeLabel(String text) {
         TextView tv = new TextView(this);
-        tv.setText(text);
+        tv.setText(I18n.t(text));
         tv.setTextColor(Color.parseColor("#CBD5E1"));
         tv.setTextSize(13);
         tv.setPadding(0, dp(10), 0, dp(4));
@@ -285,7 +286,7 @@ public class SettingsActivity extends Activity {
     private EditText makeEdit(String value, String hint, int inputType) {
         EditText et = new EditText(this);
         et.setText(value);
-        et.setHint(hint);
+        et.setHint(I18n.t(hint));
         et.setHintTextColor(Color.parseColor("#64748B"));
         et.setTextColor(Color.WHITE);
         et.setInputType(inputType);
@@ -297,7 +298,7 @@ public class SettingsActivity extends Activity {
 
     private Button makeButton(String text, String colorHex) {
         Button b = new Button(this);
-        b.setText(text);
+        b.setText(I18n.t(text));
         b.setTextColor(Color.WHITE);
         b.setBackgroundColor(Color.parseColor(colorHex));
         b.setAllCaps(false);

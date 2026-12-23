@@ -15,10 +15,10 @@ public final class MainActivity extends Activity {
     private final Runnable refresh = new Runnable() {
         public void run() {
             statuses.setText(
-                "特权进程：" + HostService.bridgeState
-                    + "\n\n服务端：" + HostService.connection
-                    + "\n\n媒体：" + HostService.media
-                    + "\n\n最近退出原因：\n" + ExitReasonHelper.formatRecentExits(MainActivity.this, 3, true)
+                I18n.t("特权进程：") + I18n.t(HostService.bridgeState)
+                    + "\n\n" + I18n.t("服务端：") + I18n.t(HostService.connection)
+                    + "\n\n" + I18n.t("媒体：") + I18n.t(HostService.media)
+                    + "\n\n" + I18n.t("最近退出原因：") + "\n" + ExitReasonHelper.formatRecentExits(MainActivity.this, 3, true)
             );
             main.postDelayed(this, 1000);
         }
@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
 
         TextView title = new TextView(this);
-        title.setText("PhoneLink 托管");
+        title.setText(I18n.t("PhoneLink 托管"));
         title.setTextSize(26);
         title.setTypeface(null, Typeface.BOLD);
         body.addView(title);
@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
         var preferences = getSharedPreferences("host", MODE_PRIVATE);
         label(body, "服务地址");
         origin = new EditText(this);
-        origin.setHint("HTTPS 服务地址");
+        origin.setHint(I18n.t("HTTPS 服务地址"));
         origin.setSingleLine(true);
         origin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         origin.setText(preferences.getString("origin", BuildConfig.HOST_ORIGIN));
@@ -57,7 +57,7 @@ public final class MainActivity extends Activity {
 
         label(body, "线路标识 (hostId)");
         hostId = new EditText(this);
-        hostId.setHint("如 line-1");
+        hostId.setHint(I18n.t("如 line-1"));
         hostId.setSingleLine(true);
         hostId.setInputType(InputType.TYPE_CLASS_TEXT);
         hostId.setText(preferences.getString("hostId", BuildConfig.HOST_ID));
@@ -65,8 +65,8 @@ public final class MainActivity extends Activity {
 
         label(body, "托管令牌");
         token = new EditText(this);
-        token.setHint("64 位托管令牌");
-        token.setContentDescription("托管令牌");
+        token.setHint(I18n.t("64 位托管令牌"));
+        token.setContentDescription(I18n.t("托管令牌"));
         token.setSingleLine(true);
         token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         token.setText(preferences.getString("token", BuildConfig.HOST_TOKEN));
@@ -81,7 +81,7 @@ public final class MainActivity extends Activity {
                 !id.matches("[a-z0-9][a-z0-9_-]{0,31}") ||
                 !secret.matches("[a-f0-9]{64}")
             ) {
-                Toast.makeText(this, "请填写有效 HTTPS 地址、小写 hostId 及 64 位十六进制令牌", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, I18n.t("请填写有效 HTTPS 地址、小写 hostId 及 64 位十六进制令牌"), Toast.LENGTH_LONG).show();
                 return;
             }
             preferences.edit().putString("origin", address).putString("hostId", id).putString("token", secret).apply();
@@ -90,21 +90,25 @@ public final class MainActivity extends Activity {
         });
 
         TextView activation = new TextView(this);
-        activation.setText("未激活时：插 USB，在电脑执行\n" + Activation.COMMAND);
+        activation.setText(I18n.t("未激活时：插 USB，在电脑执行") + "\n" + Activation.COMMAND);
         activation.setTextIsSelectable(true);
         body.addView(activation);
 
         button(body, "停止托管", () -> stopService(new Intent(this, HostService.class)));
 
         TextView help = new TextView(this);
-        help.setText("重启手机后：插 USB，在装有 adb 的电脑执行激活命令。已有配置会保留，托管自动连接，无需打开应用。激活后可拔线，运行不依赖 USB。\n\n请在系统设置中允许 PhoneLink 托管自启动与无限制后台运行。");
+        help.setText(
+            I18n.t("重启手机后：插 USB，在装有 adb 的电脑执行激活命令。已有配置会保留，托管自动连接，无需打开应用。激活后可拔线，运行不依赖 USB。")
+                + "\n\n"
+                + I18n.t("请在系统设置中允许 PhoneLink 托管自启动与无限制后台运行。")
+        );
         help.setPadding(0, padding, 0, 0);
         body.addView(help);
     }
 
     private void label(LinearLayout body, String text) {
         TextView value = new TextView(this);
-        value.setText(text);
+        value.setText(I18n.t(text));
         value.setTextSize(14);
         value.setPadding(0, 12, 0, 0);
         body.addView(value);
@@ -112,7 +116,7 @@ public final class MainActivity extends Activity {
 
     private void button(LinearLayout body, String text, Runnable action) {
         Button value = new Button(this);
-        value.setText(text);
+        value.setText(I18n.t(text));
         value.setMinHeight((int) (48 * getResources().getDisplayMetrics().density));
         value.setOnClickListener(view -> action.run());
         body.addView(value);

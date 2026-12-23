@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'app.phonelink.host'
     compileSdk 36
-    defaultConfig { applicationId 'app.phonelink.host'; minSdk 31; targetSdk 32; versionCode 8; versionName '1.7'; ndk { abiFilters 'arm64-v8a' } }
+    defaultConfig { applicationId 'app.phonelink.host'; minSdk 31; targetSdk 32; versionCode 9; versionName '1.8'; ndk { abiFilters 'arm64-v8a' } }
     buildFeatures { aidl true; buildConfig true }
     def local = new Properties()
     def settings = rootProject.file('host.local.properties')
@@ -11,6 +11,20 @@ android {
         buildConfigField 'String', 'HOST_ORIGIN', groovy.json.JsonOutput.toJson(local.getProperty('origin', ''))
         buildConfigField 'String', 'HOST_ID', groovy.json.JsonOutput.toJson(local.getProperty('hostId', ''))
         buildConfigField 'String', 'HOST_TOKEN', groovy.json.JsonOutput.toJson(local.getProperty('token', ''))
+    }
+    // Same key for every build, so an update installs over the previous version.
+    // Without PHONELINK_KEYSTORE the machine's own debug key is used, as before.
+    def keystore = System.getenv('PHONELINK_KEYSTORE')
+    if (keystore) {
+        signingConfigs {
+            phonelink {
+                storeFile file(keystore)
+                storePassword System.getenv('PHONELINK_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('PHONELINK_KEY_ALIAS') ?: 'phonelink'
+                keyPassword System.getenv('PHONELINK_KEYSTORE_PASSWORD')
+            }
+        }
+        buildTypes { debug { signingConfig signingConfigs.phonelink } }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
     sourceSets.main.java.srcDir layout.buildDirectory.dir('bridge')

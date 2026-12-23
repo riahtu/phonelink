@@ -7,8 +7,8 @@ android {
         applicationId 'app.phonelink.client'
         minSdk 26
         targetSdk 35
-        versionCode 13
-        versionName '2.5'
+        versionCode 14
+        versionName '2.6'
     }
     buildFeatures { buildConfig true }
     def local = new Properties()
@@ -17,6 +17,20 @@ android {
     defaultConfig {
         buildConfigField 'String', 'DEFAULT_ORIGIN', groovy.json.JsonOutput.toJson(local.getProperty('origin', ''))
         buildConfigField 'String', 'DEFAULT_API_TOKEN', groovy.json.JsonOutput.toJson(local.getProperty('apiToken', ''))
+    }
+    // Same key for every build, so an update installs over the previous version.
+    // Without PHONELINK_KEYSTORE the machine's own debug key is used, as before.
+    def keystore = System.getenv('PHONELINK_KEYSTORE')
+    if (keystore) {
+        signingConfigs {
+            phonelink {
+                storeFile file(keystore)
+                storePassword System.getenv('PHONELINK_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('PHONELINK_KEY_ALIAS') ?: 'phonelink'
+                keyPassword System.getenv('PHONELINK_KEYSTORE_PASSWORD')
+            }
+        }
+        buildTypes { debug { signingConfig signingConfigs.phonelink } }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11

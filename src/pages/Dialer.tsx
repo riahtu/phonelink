@@ -5,6 +5,8 @@ import { useClient } from '../lib/client';
 import { useCellularAudio } from '../lib/audio';
 import { callLabel, type HostCommand, type SwitchProfileResult } from '../lib/types';
 import { ProfilePicker } from '../components/ProfilePicker';
+import { canonicalNumber } from '../lib/format';
+import { t } from '../lib/i18n';
 
 const DIAL_KEYS: Array<{ k: string; sub: string }> = [
   { k: '1', sub: '' },
@@ -96,7 +98,7 @@ export function Dialer() {
   }, [online, busy, call.state, activeHostId]);
 
   const handleSwitchProfile = async (profileId: string): Promise<SwitchProfileResult> => {
-    if (!activeHostId) throw new Error('未选择设备线路');
+    if (!activeHostId) throw new Error(t('未选择设备线路'));
     return apiFetch<SwitchProfileResult>(
       `/api/hosts/${encodeURIComponent(activeHostId)}/profiles/${encodeURIComponent(profileId)}/switch`,
       {
@@ -121,16 +123,16 @@ export function Dialer() {
     try {
       if (command.op === 'hangup') audio.stop();
       if (command.op === 'dial' || command.op === 'answer') {
-        setFeedback('正在建立语音通道…');
+        setFeedback(t('正在建立语音通道…'));
         await audio.start(activeHostId);
       }
       const res = await requestHost(activeHostId, command);
       if (!res.ok) {
         if (command.op === 'dial' || command.op === 'answer') audio.stop();
-        setFeedback(res.error || '操作失败');
+        setFeedback(res.error || t('操作失败'));
         return;
       }
-      setFeedback(res.data?.accepted === false ? '设备未执行，请查看通话状态' : '');
+      setFeedback(res.data?.accepted === false ? t('设备未执行，请查看通话状态') : '');
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : String(error));
     } finally {
@@ -142,7 +144,7 @@ export function Dialer() {
     <>
       <header className="page-header">
         <div className="page-header__left">
-          <h1 className="page-header__title">电话</h1>
+          <h1 className="page-header__title">{t('电话')}</h1>
         </div>
         <div className="page-header__actions">
           {hosts.length > 1 ? (
@@ -173,21 +175,21 @@ export function Dialer() {
       {inCall && (
         <section className="call-stage">
           <span className="pill pill--ok">{callLabel(call)}</span>
-          <div className="call-stage__number mono">{call.number || '通话中'}</div>
+          <div className="call-stage__number mono">{canonicalNumber(call.number) || t('通话中')}</div>
           {activeCallProfile && (
             <p className="muted">
-              {activeCallProfile.label} · {activeCallProfile.phoneNumber || ''}
+              {activeCallProfile.label} · {canonicalNumber(activeCallProfile.phoneNumber)}
             </p>
           )}
           <p className="muted">
             {audio.phase === 'connecting'
-              ? '正在连接双向语音…'
+              ? t('正在连接双向语音…')
               : audio.phase === 'active'
                 ? call.foreground === 'active'
-                  ? '双向语音已接通'
+                  ? t('双向语音已接通')
                   : call.phase === 'alerting'
-                    ? '对方响铃中…'
-                    : '语音链路就绪'
+                    ? t('对方响铃中…')
+                    : t('语音链路就绪')
                 : ''}
           </p>
           {audio.notice && <p className="muted" role="alert" style={{ color: 'var(--warn)' }}>{audio.notice}</p>}
@@ -195,12 +197,12 @@ export function Dialer() {
           <div className="call-stage__actions">
             {call.state === 'ringing' && (
               <button className="btn btn--ok" disabled={!online || busy} onClick={() => void execute({ op: 'answer', args: {} })}>
-                <PhoneCall size={17} /> 接听
+                <PhoneCall size={17} /> {t('接听')}
               </button>
             )}
             {['ringing', 'offhook'].includes(call.state) && (
               <button className="btn btn--danger" disabled={!online} onClick={() => void execute({ op: 'hangup', args: {} })}>
-                <PhoneOff size={17} /> 挂断
+                <PhoneOff size={17} /> {t('挂断')}
               </button>
             )}
             {audio.phase === 'active' && (
@@ -211,7 +213,7 @@ export function Dialer() {
                   onClick={audio.toggleMute}
                 >
                   {audio.muted ? <MicOff size={16} /> : <Mic size={16} />}
-                  {audio.muted ? '取消静音' : '静音'}
+                  {audio.muted ? t('取消静音') : t('静音')}
                 </button>
                 {audio.canToggleSpeaker && (
                   <button
@@ -220,17 +222,17 @@ export function Dialer() {
                     onClick={audio.toggleSpeaker}
                   >
                     {audio.speaker ? <Volume2 size={16} /> : <VolumeX size={16} />}
-                    {audio.speaker ? '免提已开' : '免提'}
+                    {audio.speaker ? t('免提已开') : t('免提')}
                   </button>
                 )}
-                <button className="btn btn--ghost" onClick={() => void audio.recapture()} title="重新采集麦克风">
+                <button className="btn btn--ghost" onClick={() => void audio.recapture()} title={t('重新采集麦克风')}>
                   <RefreshCw size={15} />
                 </button>
               </>
             )}
             {audio.phase === 'connecting' && (
               <button className="btn btn--ghost" onClick={audio.stop}>
-                取消准备
+                {t('取消准备')}
               </button>
             )}
           </div>
@@ -248,7 +250,7 @@ export function Dialer() {
             switchCapability={activeHost?.switchCapability}
             onSwitchConfirm={handleSwitchProfile}
             onSwitchingChange={setSwitchingProfile}
-            actionLabel="拨号"
+            actionLabel={t('拨号')}
             compact
           />
           {activeHost?.error && <p className="muted" style={{ color: 'var(--danger)' }}>{activeHost.error}</p>}
@@ -257,12 +259,12 @@ export function Dialer() {
         <div className="dial-display">
           <input
             id="dial-number"
-            aria-label="输入对方号码"
+            aria-label={t('输入对方号码')}
             className="dial-display__input mono"
             type="tel"
             autoComplete="off"
             maxLength={21}
-            placeholder="输入号码"
+            placeholder={t('输入号码')}
             value={number}
             onChange={e => setNumber(e.target.value)}
           />
@@ -273,7 +275,7 @@ export function Dialer() {
           )}
         </div>
 
-        <div className="dialpad" aria-label="拨号键盘">
+        <div className="dialpad" aria-label={t('拨号键盘')}>
           {DIAL_KEYS.map(item => (
             <button
               key={item.k}
@@ -286,7 +288,7 @@ export function Dialer() {
                   setNumber(prev => prev + item.k);
                 }
               }}
-              aria-label={item.k === 'del' ? '退格' : item.k}
+              aria-label={item.k === 'del' ? t('退格') : item.k}
             >
               {item.k === 'del' ? (
                 <Delete size={20} />
@@ -319,8 +321,8 @@ export function Dialer() {
           >
             <Phone size={18} />
             {confirmOp === 'dial'
-              ? `再次点击确认呼叫 ${number.trim()}`
-              : '呼叫'}
+              ? t('再次点击确认呼叫 {0}', number.trim())
+              : t('呼叫')}
           </button>
         </div>
       </div>

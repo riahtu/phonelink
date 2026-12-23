@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parseDocument } from 'yaml';
 import bcrypt from 'bcryptjs';
+import { LOCALES } from './i18n.js';
 
 const MAX_CONFIG_BYTES = 1024 * 1024;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -100,13 +101,14 @@ function classifyAdminPassword(raw) {
   return { kind: 'plaintext', plaintext: raw };
 }
 
-export function verifyBcryptPassword(plaintext, hash) {
+/** Async so a login attempt never blocks the event loop (and the 10 ms audio pump) for ~300 ms. */
+export async function verifyBcryptPassword(plaintext, hash) {
   if (typeof plaintext !== 'string' || typeof hash !== 'string') return false;
   if (!BCRYPT_HASH_RE.test(hash)) return false;
   if (Buffer.byteLength(plaintext, 'utf8') > BCRYPT_MAX_BYTES) return false;
   // bcryptjs supports $2a$ and $2b$; normalize valid PHP $2y$ prefix to $2a$ for verification.
   const normalized = hash.startsWith('$2y$') ? `$2a$${hash.slice(4)}` : hash;
-  return bcrypt.compareSync(plaintext, normalized);
+  return bcrypt.compare(plaintext, normalized);
 }
 
 function isPidAlive(pid) {
@@ -211,10 +213,14 @@ function parseAndValidateDocument(absolutePath, projectRoot) {
   assertAllowedKeys(data, ['version', 'server', 'admin', 'auth', 'telephony', 'hosts'], 'root');
   if (data.version !== 1) throw new Error('配置 version 必须为 1');
 
-  assertAllowedKeys(data.server, ['host', 'port'], 'server');
+  assertAllowedKeys(data.server, ['host', 'port', 'locale'], 'server');
   const host = typeof data.server.host === 'string' && data.server.host.trim() ? data.server.host.trim() : '0.0.0.0';
   const port = data.server.port;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('server.port 必须为 1–65535 整数');
+
+  // Default language for clients that do not announce one (curl, older APKs, server logs).
+  const locale = data.server.locale ?? 'th';
+  if (!LOCALES.includes(locale)) throw new Error('server.locale 必须为 th、en 或 zh');
 
   assertAllowedKeys(data.admin, ['username', 'password'], 'admin');
   if (typeof data.admin.username !== 'string' || !data.admin.username.trim() || data.admin.username.length > 64) {
@@ -316,7 +322,7 @@ function parseAndValidateDocument(absolutePath, projectRoot) {
     config: {
       version: 1,
       configPath: absolutePath,
-      server: { host, port },
+      server: { host, port, locale },
       admin: {
         username: adminUsername,
         passwordHash: passwordInfo.kind === 'hash' ? passwordInfo.hash : null,

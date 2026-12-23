@@ -114,7 +114,7 @@ public final class HostService extends Service {
         journal.execSQL("PRAGMA synchronous=FULL");
         journal.execSQL("CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY)");
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("host", "PhoneLink 托管", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel("host", I18n.t("PhoneLink 托管"), NotificationManager.IMPORTANCE_LOW));
         refreshNotification();
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonelink:host");
         wake.acquire();
@@ -388,15 +388,15 @@ public final class HostService extends Service {
         } else {
             title = "PhoneLink 托管重连中";
         }
-        String text = (connection != null && !connection.isEmpty() ? connection : "未连接")
-            + " · " + (bridgeState != null ? bridgeState : "");
+        String text = I18n.t(connection != null && !connection.isEmpty() ? connection : "未连接")
+            + " · " + (bridgeState != null ? I18n.t(bridgeState) : "");
         Notification.Builder builder = new Notification.Builder(this, "host")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
             .setSmallIcon(android.R.drawable.stat_sys_phone_call)
-            .setContentTitle(title)
+            .setContentTitle(I18n.t(title))
             .setContentText(text)
             .setContentIntent(open);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

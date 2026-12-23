@@ -2,9 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, Copy, MessageSquarePlus, Phone, RefreshCw, Search, Send, X } from 'lucide-react';
 import { useClient } from '../lib/client';
-import { copyText, extractVerificationCode, formatRelativeTime } from '../lib/format';
+import {
+  canonicalNumber,
+  copyText,
+  extractVerificationCode,
+  formatRelativeTime,
+  isDialable,
+  smsParts,
+} from '../lib/format';
 import type { NumberProfile, SmsMessage, SmsReceipt, SwitchProfileResult } from '../lib/types';
 import { ProfilePicker } from '../components/ProfilePicker';
+import { t } from '../lib/i18n';
 
 const QUERY_STORAGE_KEY = 'phonelink:sms-query:v2';
 
@@ -12,7 +20,7 @@ function formatLocalTag(m: SmsMessage): string {
   if (m.localLabel) return m.localLabel;
   if (m.localNumber) return m.localNumber;
   if (m.subscriptionId > 0) return `SIM #${m.subscriptionId}`;
-  return '归属未知';
+  return t('归属未知');
 }
 
 function resolveProfileForMessage(msg: SmsMessage, profiles: NumberProfile[]): NumberProfile | null {
@@ -83,6 +91,7 @@ export function SmsPage() {
   const [threadMessages, setThreadMessages] = useState<SmsMessage[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
   const [resolvedSms, setResolvedSms] = useState<SmsMessage | null>(null);
+  const [threadVersion, setThreadVersion] = useState(0);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   // Compose view state
@@ -162,7 +171,7 @@ export function SmsPage() {
   const threads = useMemo<SmsThreadItem[]>(() => {
     const map = new Map<string, SmsThreadItem>();
     for (const m of messages) {
-      const key = m.number?.trim() || `#${m.id}`;
+      const key = canonicalNumber(m.number) || `#${m.id}`;
       const existing = map.get(key);
       if (!existing) {
         map.set(key, { key, number: m.number || '', latest: m, count: 1 });
@@ -215,7 +224,7 @@ export function SmsPage() {
     }
     let alive = true;
     setThreadLoading(true);
-    const params = new URLSearchParams({ limit: '50', number: activeThreadNumber });
+    const params = new URLSearchParams({ limit: '100', thread: activeThreadNumber });
     void apiFetch<{ messages: SmsMessage[] }>(
       `/api/hosts/${encodeURIComponent(activeHostId)}/sms?${params.toString()}`
     )
@@ -236,7 +245,7 @@ export function SmsPage() {
     return () => {
       alive = false;
     };
-  }, [inThreadView, activeThreadNumber, activeHostId, apiFetch, resolvedSms]);
+  }, [inThreadView, activeThreadNumber, activeHostId, apiFetch, resolvedSms, threadVersion]);
 
   // Auto-select original SIM for reply based on latest message in thread
   const latestInThread = threadMessages.length > 0 ? threadMessages[threadMessages.length - 1] : resolvedSms;
@@ -251,12 +260,12 @@ export function SmsPage() {
       setReplyNotice(
         matched.active
           ? ''
-          : `原卡「${matched.label}」未激活，需先切换`
+          : t('原卡「{0}」未激活，需先切换', matched.label)
       );
     } else {
       setReplyManualRequired(true);
       setReplyProfileId('');
-      setReplyNotice('原卡归属未知，请先选择发信本机号码');
+      setReplyNotice(t('原卡归属未知，请先选择发信本机号码'));
     }
   }, [inThreadView, latestInThread?.id, profiles]);
 
@@ -279,7 +288,7 @@ export function SmsPage() {
           if (matchesQ && matchesProfile) {
             setMessages(prev => [evt.message, ...prev.filter(m => m.id !== evt.message.id)]);
           }
-          if (inThreadView && activeThreadNumber && evt.message.number === activeThreadNumber) {
+          if (inThreadView && activeThreadNumber && canonicalNumber(evt.message.number) === canonicalNumber(activeThreadNumber)) {
             setThreadMessages(prev =>
               [...prev.filter(m => m.id !== evt.message.id), evt.message].sort((a, b) => a.date - b.date || a.id - b.id)
             );
@@ -288,7 +297,8 @@ export function SmsPage() {
           setReceipts(prev =>
             [...prev.filter(r => r.id !== evt.receipt.id || r.phase !== evt.receipt.phase || r.part !== evt.receipt.part), evt.receipt].slice(-50)
           );
-          if (evt.receipt.phase === 'sent') void loadSms({ sync: true });
+          // Pull the sent copy from the phone, then refresh the open conversation too.
+          if (evt.receipt.phase === 'sent') void loadSms({ sync: true }).then(() => setThreadVersion(v => v + 1));
         }
       }),
     [onSmsEvent, activeHostId, appliedQ, appliedProfile, loadSms, inThreadView, activeThreadNumber]
@@ -365,7 +375,7 @@ export function SmsPage() {
   };
 
   const handleSwitchProfile = async (profileId: string): Promise<SwitchProfileResult> => {
-    if (!activeHostId) throw new Error('未选择设备线路');
+    if (!activeHostId) throw new Error(t('未选择设备线路'));
     return apiFetch<SwitchProfileResult>(
       `/api/hosts/${encodeURIComponent(activeHostId)}/profiles/${encodeURIComponent(profileId)}/switch`,
       {
@@ -413,12 +423,12 @@ export function SmsPage() {
       if (profileId) args.profileId = profileId;
       const res = await requestHost(activeHostId, { op: 'send', args });
       if (!res.ok) {
-        setFeedback(res.error || '发送失败');
+        setFeedback(res.error || t('发送失败'));
         return;
       }
       lastSentId.current = res.id;
       onSuccess();
-      setFeedback(`已提交 ${res.data?.parts ?? 1} 段短信`);
+      setFeedback(t('已提交 {0} 段短信', res.data?.parts ?? 1));
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : String(err));
     } finally {
@@ -429,20 +439,20 @@ export function SmsPage() {
   const receiptSummary = receipts
     .filter(r => r.id === lastSentId.current)
     .map(r => {
-      const label = r.phase === 'sent' ? '发送' : '送达';
+      const label = r.phase === 'sent' ? t('发送') : t('送达');
       const detail =
         r.phase === 'sent'
           ? r.resultCode === -1
-            ? '成功'
-            : `失败 (${r.resultCode})`
+            ? t('成功')
+            : t('失败 ({0})', r.resultCode)
           : r.resultCode !== -1
-            ? `报告失败 (${r.resultCode})`
+            ? t('报告失败 ({0})', r.resultCode)
             : r.deliveryStatus === 0
-              ? '已送达'
-              : `已回报 (${r.deliveryStatus ?? -1})`;
+              ? t('已送达')
+              : t('已回报 ({0})', r.deliveryStatus ?? -1);
       return `${label} ${r.part + 1}/${r.parts}: ${detail}`;
     })
-    .join('；');
+    .join(' · ');
 
   // --- Full-screen Conversation Page ---
   if (inThreadView) {
@@ -452,21 +462,21 @@ export function SmsPage() {
       <div className="subpage">
         <header className="page-header">
           <div className="page-header__left">
-            <button type="button" className="icon-btn" aria-label="返回短信列表" onClick={closeSubView}>
+            <button type="button" className="icon-btn" aria-label={t('返回短信列表')} onClick={closeSubView}>
               <ArrowLeft size={20} />
             </button>
             <div style={{ minWidth: 0 }}>
               <h1 className="page-header__title mono" style={{ fontSize: 17 }}>
-                {activeThreadNumber || '未知号码'}
+                {canonicalNumber(activeThreadNumber) || t('未知号码')}
               </h1>
             </div>
           </div>
           <div className="page-header__actions">
-            {activeThreadNumber && (
+            {isDialable(activeThreadNumber) && (
               <button
                 type="button"
                 className="icon-btn"
-                title="呼叫此号码"
+                title={t('呼叫此号码')}
                 onClick={() => navigate(`/?number=${encodeURIComponent(activeThreadNumber)}`)}
               >
                 <Phone size={18} />
@@ -477,9 +487,9 @@ export function SmsPage() {
 
         <div className="chat-stream">
           {threadLoading && threadMessages.length === 0 ? (
-            <div className="empty-state">正在加载对话…</div>
+            <div className="empty-state">{t('正在加载对话…')}</div>
           ) : threadMessages.length === 0 ? (
-            <div className="empty-state">暂无往来消息</div>
+            <div className="empty-state">{t('暂无往来消息')}</div>
           ) : (
             threadMessages.map(item => {
               const otp = extractVerificationCode(item.body);
@@ -506,16 +516,16 @@ export function SmsPage() {
                           onClick={e => void handleCopy(otpKey, otp, e)}
                         >
                           {copiedKey === otpKey ? <Check size={11} /> : <Copy size={11} />}
-                          <span className="mono">{copiedKey === otpKey ? '已复制' : otp}</span>
+                          <span className="mono">{copiedKey === otpKey ? t('已复制') : otp}</span>
                         </button>
                       )}
                       <button
                         type="button"
                         className="bubble__copy"
                         onClick={e => void handleCopy(copyKey, item.body, e)}
-                        title="复制全文"
+                        title={t('复制全文')}
                       >
-                        {copiedKey === copyKey ? '已复制' : '复制'}
+                        {copiedKey === copyKey ? t('已复制') : t('复制')}
                       </button>
                     </span>
                   </div>
@@ -526,7 +536,13 @@ export function SmsPage() {
           <div ref={threadEndRef} />
         </div>
 
-        {activeThreadNumber && (
+        {activeThreadNumber && !isDialable(activeThreadNumber) && (
+          <p className="muted" style={{ padding: '12px 16px', textAlign: 'center' }}>
+            {t('该发送方为字母名称，无法回复')}
+          </p>
+        )}
+
+        {activeThreadNumber && isDialable(activeThreadNumber) && (
           <div className="chat-composer">
             <ProfilePicker
               id="reply-profile"
@@ -540,8 +556,8 @@ export function SmsPage() {
               switchCapability={activeHost?.switchCapability}
               onSwitchConfirm={handleSwitchProfile}
               onSwitchingChange={setReplySwitching}
-              actionLabel="回复短信"
-              placeholderOption="请选择发信本机号码"
+              actionLabel={t('回复短信')}
+              placeholderOption={t('请选择发信本机号码')}
               compact
             />
             {replyNotice && (
@@ -554,7 +570,7 @@ export function SmsPage() {
                 className="textarea chat-composer__input"
                 rows={1}
                 maxLength={2000}
-                placeholder={`发送至 ${activeThreadNumber}…`}
+                placeholder={t('发送至 {0}…', canonicalNumber(activeThreadNumber))}
                 value={replyBody}
                 onChange={e => {
                   setReplyBody(e.target.value);
@@ -579,13 +595,15 @@ export function SmsPage() {
                 }
               >
                 <Send size={15} />
-                {replySending ? '发送中' : replyConfirm ? '确认' : '发送'}
+                {replySending ? t('发送中') : replyConfirm ? t('确认') : t('发送')}
               </button>
             </div>
+            {smsParts(replyBody) > 1 && (
+              <p className="muted" style={{ fontSize: 12 }}>{t('计 {0} 条短信', smsParts(replyBody))}</p>
+            )}
             {(replyFeedback || receiptSummary) && (
               <p className="muted" role="status" style={{ fontSize: 12 }}>
-                {replyFeedback}
-                {receiptSummary ? ` · ${receiptSummary}` : ''}
+                {[replyFeedback, receiptSummary].filter(Boolean).join(' · ')}
               </p>
             )}
           </div>
@@ -604,17 +622,17 @@ export function SmsPage() {
       <div className="subpage">
         <header className="page-header">
           <div className="page-header__left">
-            <button type="button" className="icon-btn" aria-label="返回短信列表" onClick={closeSubView}>
+            <button type="button" className="icon-btn" aria-label={t('返回短信列表')} onClick={closeSubView}>
               <ArrowLeft size={20} />
             </button>
-            <h1 className="page-header__title">写新短信</h1>
+            <h1 className="page-header__title">{t('写新短信')}</h1>
           </div>
         </header>
 
         <div className="subpage__body">
           <ProfilePicker
             id="compose-profile"
-            label="发信本机号码"
+            label={t('发信本机号码')}
             profiles={profiles}
             selectedId={composeProfileId}
             onChange={setComposeProfileId}
@@ -622,18 +640,18 @@ export function SmsPage() {
             switchCapability={activeHost?.switchCapability}
             onSwitchConfirm={handleSwitchProfile}
             onSwitchingChange={setComposeSwitching}
-            actionLabel="发送短信"
+            actionLabel={t('发送短信')}
             compact
           />
           <div className="field">
-            <label htmlFor="compose-number">收件号码</label>
+            <label htmlFor="compose-number">{t('收件号码')}</label>
             <input
               id="compose-number"
               className="input mono"
               type="tel"
               autoComplete="off"
               maxLength={21}
-              placeholder="输入号码，可带 +"
+              placeholder={t('输入号码，可带 +')}
               value={composeNumber}
               onChange={e => {
                 setComposeNumber(e.target.value);
@@ -642,13 +660,13 @@ export function SmsPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="compose-body">短信内容（{composeBody.length}/2000）</label>
+            <label htmlFor="compose-body">{t('短信内容（{0}/2000 · 计 {1} 条）', composeBody.length, smsParts(composeBody))}</label>
             <textarea
               id="compose-body"
               className="textarea"
               rows={5}
               maxLength={2000}
-              placeholder="输入短信正文"
+              placeholder={t('输入短信正文')}
               value={composeBody}
               onChange={e => {
                 setComposeBody(e.target.value);
@@ -690,15 +708,14 @@ export function SmsPage() {
           >
             <Send size={15} />
             {composeSending
-              ? '提交中…'
+              ? t('提交中…')
               : composeConfirm
-                ? `再次点击确认发送至 ${composeNumber.trim()}`
-                : '发送短信'}
+                ? t('再次点击确认发送至 {0}', composeNumber.trim())
+                : t('发送这条短信')}
           </button>
           {(composeFeedback || receiptSummary) && (
             <p className="muted" role="status" style={{ fontSize: 12.5 }}>
-              {composeFeedback}
-              {receiptSummary ? ` · ${receiptSummary}` : ''}
+              {[composeFeedback, receiptSummary].filter(Boolean).join(' · ')}
             </p>
           )}
         </div>
@@ -714,14 +731,14 @@ export function SmsPage() {
     <>
       <header className="page-header">
         <div className="page-header__left">
-          <h1 className="page-header__title">短信</h1>
+          <h1 className="page-header__title">{t('短信')}</h1>
         </div>
         <div className="page-header__actions">
           <button
             type="button"
             className={`icon-btn ${searchOpen || hasActiveFilter ? 'icon-btn--active' : ''}`}
-            aria-label="搜索与筛选"
-            title="搜索与筛选"
+            aria-label={t('搜索与筛选')}
+            title={t('搜索与筛选')}
             onClick={() => {
               setSearchOpen(prev => {
                 const next = !prev;
@@ -735,8 +752,8 @@ export function SmsPage() {
           <button
             type="button"
             className="icon-btn"
-            aria-label="同步短信"
-            title="同步最新短信"
+            aria-label={t('同步短信')}
+            title={t('同步最新短信')}
             disabled={loading}
             onClick={() => void loadSms({ sync: online })}
           >
@@ -745,8 +762,8 @@ export function SmsPage() {
           <button
             type="button"
             className="icon-btn"
-            aria-label="写新短信"
-            title="写新短信"
+            aria-label={t('写新短信')}
+            title={t('写新短信')}
             onClick={openCompose}
           >
             <MessageSquarePlus size={19} />
@@ -767,13 +784,13 @@ export function SmsPage() {
               ref={searchInputRef}
               className="input"
               style={{ flex: 1 }}
-              placeholder="搜索号码或正文，回车生效"
+              placeholder={t('搜索号码或正文，回车生效')}
               value={draftQ}
               onChange={e => setDraftQ(e.target.value)}
               onBlur={applySearch}
             />
             <button type="submit" className="btn btn--sm">
-              搜索
+              {t('搜索')}
             </button>
           </div>
           {profiles.length > 0 && (
@@ -783,7 +800,7 @@ export function SmsPage() {
                 className={`sim-chip ${!appliedProfile ? 'sim-chip--selected' : ''}`}
                 onClick={() => applyProfileFilter('')}
               >
-                全部号码
+                {t('全部号码')}
               </button>
               {profiles.map(p => (
                 <button
@@ -803,12 +820,12 @@ export function SmsPage() {
       {!searchOpen && hasActiveFilter && (
         <div className="filter-summary">
           <span>
-            已筛选：
-            {appliedProfile ? `本机 ${activeProfileLabel}` : ''}
-            {appliedProfile && appliedQ ? ' · ' : ''}
-            {appliedQ ? `“${appliedQ}”` : ''}
+            {t(
+              '已筛选：{0}',
+              [appliedProfile ? activeProfileLabel : '', appliedQ ? `“${appliedQ}”` : ''].filter(Boolean).join(' · ')
+            )}
           </span>
-          <button type="button" className="icon-btn icon-btn--sm" onClick={clearFilters} aria-label="清除筛选">
+          <button type="button" className="icon-btn icon-btn--sm" onClick={clearFilters} aria-label={t('清除筛选')}>
             <X size={14} />
           </button>
         </div>
@@ -821,40 +838,40 @@ export function SmsPage() {
       )}
 
       {!threads.length ? (
-        <div className="empty-state">{loading ? '正在加载对话…' : '暂无短信对话'}</div>
+        <div className="empty-state">{loading ? t('正在加载对话…') : t('暂无短信对话')}</div>
       ) : (
         <ul className="feed-list">
-          {threads.map(t => {
-            const m = t.latest;
+          {threads.map(thread => {
+            const m = thread.latest;
             const otp = extractVerificationCode(m.body);
             const otpKey = `otp-${m.id}`;
             return (
               <li
-                key={t.key}
+                key={thread.key}
                 className="feed-row feed-row--clickable"
                 role="button"
                 tabIndex={0}
-                onClick={() => openThread(t.number, m.id)}
+                onClick={() => openThread(thread.number, m.id)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    openThread(t.number, m.id);
+                    openThread(thread.number, m.id);
                   }
                 }}
               >
                 <div className="feed-row__top">
                   <span className="feed-row__title">
                     <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {t.number || '未知号码'}
+                      {canonicalNumber(thread.number) || t('未知号码')}
                     </span>
                     <span className="pill">{formatLocalTag(m)}</span>
-                    {t.count > 1 && <span className="pill">{t.count}</span>}
+                    {thread.count > 1 && <span className="pill">{thread.count}</span>}
                   </span>
                   <span className="feed-row__time">{formatRelativeTime(m.date)}</span>
                 </div>
                 <div className="sms-preview-row">
                   <p className="sms-preview-clamp">
-                    {m.type === 2 ? '我：' : ''}
+                    {m.type === 2 ? t('我：') : ''}
                     {m.body}
                   </p>
                   {otp && (
@@ -862,10 +879,10 @@ export function SmsPage() {
                       type="button"
                       className="otp-chip"
                       onClick={e => void handleCopy(otpKey, otp, e)}
-                      title={`复制验证码 ${otp}`}
+                      title={t('复制验证码 {0}', otp)}
                     >
                       {copiedKey === otpKey ? <Check size={12} /> : <Copy size={12} />}
-                      <span className="mono">{copiedKey === otpKey ? '已复制' : otp}</span>
+                      <span className="mono">{copiedKey === otpKey ? t('已复制') : otp}</span>
                     </button>
                   )}
                 </div>
@@ -878,7 +895,7 @@ export function SmsPage() {
       {nextId > 0 && (
         <div className="load-more">
           <button className="btn btn--ghost btn--sm" disabled={loading} onClick={() => void loadSms({ beforeId: nextId })}>
-            加载更早对话
+            {t('加载更早对话')}
           </button>
         </div>
       )}

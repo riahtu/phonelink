@@ -9,10 +9,10 @@ import WebSocket from 'ws';
 import { loadConfig, verifyBcryptPassword } from '../server/config.js';
 import { createApp } from '../server/index.js';
 
-function withTempDir(fn) {
+async function withTempDir(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'phonelink-auth-'));
   try {
-    return fn(dir);
+    return await fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -40,8 +40,8 @@ hosts:
 `;
 }
 
-test('Unicode plaintext upgrades to bcrypt hash, preserves comments/order, and verifies', () => {
-  withTempDir(dir => {
+test('Unicode plaintext upgrades to bcrypt hash, preserves comments/order, and verifies', async () => {
+  await withTempDir(async dir => {
     const file = join(dir, 'config.yaml');
     const secret = '密码🔥Test-2026!';
     writeFileSync(file, makeYaml(JSON.stringify(secret)));
@@ -49,8 +49,8 @@ test('Unicode plaintext upgrades to bcrypt hash, preserves comments/order, and v
     const cfg = loadConfig('config.yaml', dir, { bcryptCost: 4 });
     assert.equal(cfg.admin.configured, true);
     assert.match(cfg.admin.passwordHash, /^\$2[ab]\$04\$/);
-    assert.equal(verifyBcryptPassword(secret, cfg.admin.passwordHash), true);
-    assert.equal(verifyBcryptPassword('wrong', cfg.admin.passwordHash), false);
+    assert.equal(await verifyBcryptPassword(secret, cfg.admin.passwordHash), true);
+    assert.equal(await verifyBcryptPassword('wrong', cfg.admin.passwordHash), false);
 
     const written = readFileSync(file, 'utf8');
     assert.ok(written.includes('# keep-this-comment'), 'top comment preserved');
@@ -64,26 +64,26 @@ test('Unicode plaintext upgrades to bcrypt hash, preserves comments/order, and v
   });
 });
 
-test('supports all three valid bcrypt prefixes ($2a$, $2b$, $2y$) without re-hashing', () => {
+test('supports all three valid bcrypt prefixes ($2a$, $2b$, $2y$) without re-hashing', async () => {
   const baseHash = bcrypt.hashSync('synthetic-pass-1', 4);
   const body = baseHash.slice(4);
   for (const prefix of ['$2a$', '$2b$', '$2y$']) {
     const hash = `${prefix}${body}`;
-    withTempDir(dir => {
+    await withTempDir(async dir => {
       const file = join(dir, 'config.yaml');
       const original = makeYaml(JSON.stringify(hash));
       writeFileSync(file, original);
       const cfg = loadConfig('config.yaml', dir);
       assert.equal(cfg.admin.passwordHash, hash);
       assert.equal(readFileSync(file, 'utf8'), original, 'valid hash must not rewrite file');
-      assert.equal(verifyBcryptPassword('synthetic-pass-1', cfg.admin.passwordHash), true);
+      assert.equal(await verifyBcryptPassword('synthetic-pass-1', cfg.admin.passwordHash), true);
     });
   }
 });
 
-test('rejects invalid $2* prefixes without falling back or leaking value', () => {
+test('rejects invalid $2* prefixes without falling back or leaking value', async () => {
   for (const bad of ['$2x$12$invalidhashvalue', '$2b$12$short', '$2z$12$' + 'a'.repeat(53)]) {
-    withTempDir(dir => {
+    await withTempDir(async dir => {
       const file = join(dir, 'config.yaml');
       const original = makeYaml(JSON.stringify(bad));
       writeFileSync(file, original);
@@ -101,20 +101,20 @@ test('rejects invalid $2* prefixes without falling back or leaking value', () =>
   }
 });
 
-test('enforces 72-byte UTF-8 boundary on both config load and login verification', () => {
+test('enforces 72-byte UTF-8 boundary on both config load and login verification', async () => {
   const exact72 = 'a'.repeat(69) + '中'; // 69 + 3 = 72 bytes
   const over73 = 'a'.repeat(70) + '中'; // 70 + 3 = 73 bytes
   assert.equal(Buffer.byteLength(exact72, 'utf8'), 72);
   assert.equal(Buffer.byteLength(over73, 'utf8'), 73);
 
-  withTempDir(dir => {
+  await withTempDir(async dir => {
     writeFileSync(join(dir, 'config.yaml'), makeYaml(JSON.stringify(exact72)));
     const cfg = loadConfig('config.yaml', dir, { bcryptCost: 4 });
-    assert.equal(verifyBcryptPassword(exact72, cfg.admin.passwordHash), true);
-    assert.equal(verifyBcryptPassword(over73, cfg.admin.passwordHash), false);
+    assert.equal(await verifyBcryptPassword(exact72, cfg.admin.passwordHash), true);
+    assert.equal(await verifyBcryptPassword(over73, cfg.admin.passwordHash), false);
   });
 
-  withTempDir(dir => {
+  await withTempDir(async dir => {
     const file = join(dir, 'config.yaml');
     const original = makeYaml(JSON.stringify(over73));
     writeFileSync(file, original);
@@ -131,8 +131,8 @@ test('enforces 72-byte UTF-8 boundary on both config load and login verification
   });
 });
 
-test('atomic rename failure preserves original file and leaves no temp/lock residue', () => {
-  withTempDir(dir => {
+test('atomic rename failure preserves original file and leaves no temp/lock residue', async () => {
+  await withTempDir(async dir => {
     const file = join(dir, 'config.yaml');
     const original = makeYaml(JSON.stringify('temp-secret-123'));
     writeFileSync(file, original);
@@ -294,7 +294,7 @@ test('unconfigured admin.password returns 503 on login while keeping Bearer API 
       assert.equal(me.configured, false);
       const loginRes = await fetch(`${base}/api/auth/login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept-Language': 'zh' },
         body: JSON.stringify({ username: 'admin', password: 'any' }),
       });
       assert.equal(loginRes.status, 503);

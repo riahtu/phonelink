@@ -14,6 +14,7 @@ COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node package.json ./
 COPY --chown=node:node server ./server
+COPY --chown=node:node scripts/setup.mjs ./scripts/setup.mjs
 COPY --chown=node:node client/app/build.gradle ./client/app/build.gradle
 COPY --chown=node:node client/app/build/outputs/apk/debug/app-debug.ap[k] ./client/app/build/outputs/apk/debug/
 USER node

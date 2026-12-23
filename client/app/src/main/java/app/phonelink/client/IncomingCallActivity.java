@@ -110,14 +110,14 @@ public class IncomingCallActivity extends Activity {
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
         TextView tag = new TextView(this);
-        tag.setText("PHONELINK 远程来电");
+        tag.setText(I18n.t("PHONELINK 远程来电"));
         tag.setTextColor(Color.parseColor("#38BDF8"));
         tag.setTextSize(14);
         tag.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(tag);
 
         TextView numView = new TextView(this);
-        numView.setText((number == null || number.isEmpty()) ? "未知号码" : number);
+        numView.setText((number == null || number.isEmpty()) ? I18n.t("未知号码") : number);
         numView.setTextColor(Color.WHITE);
         numView.setTextSize(34);
         numView.setTypeface(Typeface.DEFAULT_BOLD);
@@ -130,7 +130,7 @@ public class IncomingCallActivity extends Activity {
 
         TextView subView = new TextView(this);
         String lineInfo = (hostName != null && !hostName.isEmpty() ? hostName : hostId);
-        subView.setText(detail != null && !detail.isEmpty() ? (lineInfo + " · " + detail) : ("线路：" + lineInfo));
+        subView.setText(detail != null && !detail.isEmpty() ? (lineInfo + " · " + I18n.t(detail)) : I18n.t("线路：" + lineInfo));
         subView.setTextColor(Color.parseColor("#CBD5E1"));
         subView.setTextSize(16);
         subView.setGravity(Gravity.CENTER);
@@ -150,7 +150,7 @@ public class IncomingCallActivity extends Activity {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
 
-        Button rejectBtn = makeCircleButton("挂断", "#EF4444");
+        Button rejectBtn = makeCircleButton(I18n.t("挂断"), "#EF4444");
         rejectBtn.setOnClickListener(v -> {
             stopAlert();
             Intent hangup = new Intent(this, KeepAliveService.class);
@@ -160,7 +160,7 @@ public class IncomingCallActivity extends Activity {
             finish();
         });
 
-        Button answerBtn = makeCircleButton("接听", "#22C55E");
+        Button answerBtn = makeCircleButton(I18n.t("接听"), "#22C55E");
         answerBtn.setOnClickListener(v -> {
             stopAlert();
             NotificationHelper.cancelIncomingCall(this);

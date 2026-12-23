@@ -13,6 +13,7 @@ final class ClientConfig {
     private static final String KEY_SMS_NOTIFY = "notify_sms";
     private static final String KEY_OFFLINE_NOTIFY = "notify_offline";
     private static final String KEY_KEEPALIVE_ENABLED = "keepalive_enabled";
+    private static final String KEY_LANGUAGE = "language";
 
     static final String ACTION_STATUS_CHANGED = "app.phonelink.client.STATUS_CHANGED";
     static final String ACTION_CALL_ENDED = "app.phonelink.client.CALL_ENDED";
@@ -89,6 +90,7 @@ final class ClientConfig {
 
     static ClientConfig load(Context ctx) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        I18n.setLanguage(sp.getString(KEY_LANGUAGE, ""));
         String origin = sp.getString(KEY_ORIGIN, BuildConfig.DEFAULT_ORIGIN);
         String token = sp.getString(KEY_TOKEN, BuildConfig.DEFAULT_API_TOKEN);
         String username = sp.getString(KEY_USERNAME, "");
@@ -107,6 +109,11 @@ final class ClientConfig {
             .putBoolean(KEY_SMS_NOTIFY, notifySms)
             .putBoolean(KEY_OFFLINE_NOTIFY, notifyOffline)
             .apply();
+    }
+
+    static void setLanguage(Context ctx, String lang) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LANGUAGE, lang).apply();
+        I18n.setLanguage(lang);
     }
 
     static void setKeepAliveEnabled(Context ctx, boolean enabled) {

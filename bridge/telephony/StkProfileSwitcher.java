@@ -25,16 +25,19 @@ final class StkProfileSwitcher {
         "删除", "移除", "卸载", "下载", "添加", "新增", "重置", "格式化", "覆盖", "清空",
         "恢复出厂", "编辑", "重命名", "修改", "锁定", "关闭disable", "pin", "puk",
         "delete", "remove", "erase", "download", "add", "install", "reset",
-        "format", "overwrite", "clear", "wipe", "edit", "rename", "lock", "disable"
+        "format", "overwrite", "clear", "wipe", "edit", "rename", "lock", "disable",
+        "ลบ", "ถอน", "ดาวน์โหลด", "เพิ่ม", "รีเซ็ต", "ล้าง", "แก้ไข", "เปลี่ยนชื่อ", "ล็อก", "ล็อค", "ปิดใช้"
     };
 
     private static final String[] UNRELATED_DIALOG_KEYWORDS = {
         "失败", "错误", "异常", "无法", "超时", "网络", "更新", "权限",
-        "error", "failed", "failure", "timeout", "unable", "update", "permission"
+        "error", "failed", "failure", "timeout", "unable", "update", "permission",
+        "ล้มเหลว", "ผิดพลาด", "ไม่สำเร็จ", "ไม่สามารถ", "หมดเวลา", "เครือข่าย", "อัปเดต", "สิทธิ์"
     };
 
     private static final String[] STK_ENTRY_LABELS = {
-        "USIM卡应用", "USIM 卡应用", "SIM卡应用", "SIM 卡应用", "SIM Toolkit", "SIM工具包", "卡应用"
+        "USIM卡应用", "USIM 卡应用", "SIM卡应用", "SIM 卡应用", "SIM Toolkit", "SIM工具包", "卡应用",
+        "ชุดเครื่องมือซิม", "ชุดเครื่องมือ SIM", "เครื่องมือซิม", "แอปพลิเคชันซิม"
     };
 
     private static final String[] ESIM_MANAGE_LABELS = {
@@ -168,14 +171,14 @@ final class StkProfileSwitcher {
                     if ("com.android.stk".equals(pkg)) {
                         // State E-fail: BeeSIM returned explicit failure dialog (e.g. "启用Enable" + "failed")
                         if (allText.toLowerCase(Locale.ROOT).contains("failed")) {
-                            AccessibilityNodeInfo okBtn = findAnyExactSafeNode(root, new String[]{"确定", "确认", "OK", "取消"});
+                            AccessibilityNodeInfo okBtn = findAnyExactSafeNode(root, new String[]{"确定", "确认", "OK", "取消", "ตกลง", "ยืนยัน", "ยกเลิก"});
                             if (okBtn != null) clickSafe(okBtn);
                             throw new IllegalStateException("BeeSIM STK 返回失败（failed），请重试或检查卡槽状态");
                         }
 
                         // State E: BeeSIM completion confirmation dialog ("启用Enable" + "Option Done!")
                         if (isRelatedSwitchConfirmation(allText, cleanTarget)) {
-                            AccessibilityNodeInfo okBtn = findAnyExactSafeNode(root, new String[]{"确定", "确认", "OK"});
+                            AccessibilityNodeInfo okBtn = findAnyExactSafeNode(root, new String[]{"确定", "确认", "OK", "ตกลง", "ยืนยัน"});
                             if (okBtn != null && clickSafe(okBtn)) {
                                 enabledTriggered = true;
                                 enableClicked = false;
@@ -205,7 +208,7 @@ final class StkProfileSwitcher {
                         // Once enabledTriggered is true, always navigate back to BeeSIM main menu for Refresh
                         // instead of re-entering eSIM列表 or re-clicking targetNode.
                         if (enabledTriggered) {
-                            AccessibilityNodeInfo backBtn = findAnyClickableSafeNode(root, new String[]{"返回", "Back", "Navigate up"});
+                            AccessibilityNodeInfo backBtn = findAnyClickableSafeNode(root, new String[]{"返回", "Back", "Navigate up", "กลับ", "ย้อนกลับ", "นำทางขึ้น", "เลื่อนขึ้น"});
                             if (backBtn != null && clickSafe(backBtn)) {
                                 Thread.sleep(1000);
                                 continue;
@@ -229,7 +232,7 @@ final class StkProfileSwitcher {
                         AccessibilityNodeInfo enableNode = findAnyClickableSafeNode(root, ENABLE_ACTION_LABELS);
                         if (enableNode != null) {
                             if (!targetSelected) {
-                                AccessibilityNodeInfo endSession = findAnyClickableSafeNode(root, new String[]{"结束会话", "End session", "返回"});
+                                AccessibilityNodeInfo endSession = findAnyClickableSafeNode(root, new String[]{"结束会话", "End session", "返回", "สิ้นสุดเซสชัน", "กลับ"});
                                 if (endSession != null && clickSafe(endSession)) {
                                     Thread.sleep(1000);
                                     continue;
@@ -285,7 +288,7 @@ final class StkProfileSwitcher {
                         }
 
                         // If stuck on a submenu or residual dialog, step back
-                        AccessibilityNodeInfo dismissBtn = findAnyExactSafeNode(root, new String[]{"确定", "确认", "OK", "取消"});
+                        AccessibilityNodeInfo dismissBtn = findAnyExactSafeNode(root, new String[]{"确定", "确认", "OK", "取消", "ตกลง", "ยืนยัน", "ยกเลิก"});
                         if (dismissBtn != null && clickSafe(dismissBtn)) {
                             Thread.sleep(1000);
                             continue;
@@ -316,7 +319,7 @@ final class StkProfileSwitcher {
                     // Fallback if landed on MobileNetworkSettings (dual SIM overview): tap target slot card
                     String slotText = slot == 1 ? "卡 2" : "卡 1";
                     String slotAlt = slot == 1 ? "SIM 2" : "SIM 1";
-                    AccessibilityNodeInfo slotNode = findAnyExactSafeNode(root, new String[]{slotText, slotAlt, "卡" + (slot + 1)});
+                    AccessibilityNodeInfo slotNode = findAnyExactSafeNode(root, new String[]{slotText, slotAlt, "卡" + (slot + 1), "ซิม " + (slot + 1), "ซิม" + (slot + 1)});
                     if (slotNode != null && clickSafe(slotNode)) {
                         Thread.sleep(1200);
                         continue;

@@ -442,7 +442,8 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
               entry,
               'incoming_call',
               `来电 · ${call.number || '未知号码'}`,
-              `${entry.name}${localTag ? ` (${localTag})` : ''} 正在振铃`
+              `${entry.name}${localTag ? ` (${localTag})` : ''} 正在振铃`,
+              { number: call.number || '' }
             );
           }
           if (call.state === 'idle' || call.state === 'ringing') entry.pcmHistory = [];
@@ -664,7 +665,7 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
       const targetSlot = target.slot === 0 || target.slot === 1 ? target.slot : 1;
       const deviceTimeoutMs = Math.max(10000, Math.min(60000, Number(timeoutMs) || 45000));
       const transportTimeoutMs = deviceTimeoutMs + 20000;
-      const regWaitBudgetMs = Math.max(0, Math.min(30000, Number(registrationWaitMs) ?? 12000));
+      const regWaitBudgetMs = Math.max(0, Math.min(30000, Number.isFinite(Number(registrationWaitMs)) ? Number(registrationWaitMs) : 12000));
 
       entry.switching = true;
       try {
@@ -760,7 +761,7 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
     },
 
     getSms(hostId, smsId) {
-      getEntry(hostId);
+      requireHost(hostId);
       return store.getSmsById(hostId, smsId);
     },
     listSms(hostId, query) {

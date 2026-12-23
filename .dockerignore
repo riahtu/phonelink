@@ -7,7 +7,9 @@ README.local.md
 *.log
 docs
 tests
-scripts
+scripts/*
+!scripts/setup.mjs
+deploy
 host
 bridge
 client

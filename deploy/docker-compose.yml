@@ -3,7 +3,7 @@
 # 目录约定：config/config.yaml（stateDbPath 指向 /data/phonelink.db，server.host 为 0.0.0.0）、data/ 归容器内 node 用户（UID 1000）所有。
 services:
   phonelink:
-    image: ghcr.io/shellus/phonelink:latest
+    image: ${PHONELINK_IMAGE:-ghcr.io/riahtu/phonelink:latest}
     # 如需本地源码构建，取消下面注释并改 image 为 phonelink:local
     # build:
     #   context: ./source

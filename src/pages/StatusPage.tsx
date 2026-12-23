@@ -18,9 +18,12 @@ import {
 import { useClient } from '../lib/client';
 import { useCellularAudio } from '../lib/audio';
 import type { ThemeMode } from '../lib/theme';
+import { LANGUAGES, setLang, useLang } from '../lib/i18n';
 import { openNativeSettings, setNativeKeepAlive, triggerNativeLogout, useNativeBridge } from '../lib/native';
 import type { NumberProfile, SwitchProfileResult } from '../lib/types';
 import { formatSwitchResultFeedback, ProfileStatusBadges, SwitchProgress } from '../components/ProfilePicker';
+import { canonicalNumber } from '../lib/format';
+import { t } from '../lib/i18n';
 
 interface ProfileFormState {
   id: string;
@@ -53,6 +56,26 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+export function LanguageChips({ lang }: { lang: string }) {
+  return (
+    <div className="chip-strip" role="radiogroup" aria-label={t('语言')} style={{ flexShrink: 0 }}>
+      {LANGUAGES.map(l => (
+        <button
+          key={l.id}
+          type="button"
+          role="radio"
+          aria-checked={lang === l.id}
+          lang={l.html}
+          className={`sim-chip ${lang === l.id ? 'sim-chip--selected' : ''}`}
+          onClick={() => setLang(l.id)}
+        >
+          {l.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function StatusPage({
   theme,
   onToggleTheme,
@@ -65,6 +88,7 @@ export function StatusPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const audio = useCellularAudio();
   const native = useNativeBridge();
+  const lang = useLang();
 
   const editProfileParam = searchParams.get('editProfile') || '';
   const newProfileParam = searchParams.get('newProfile') === '1';
@@ -124,7 +148,7 @@ export function StatusPage({
       }>('/api/client/apk/info');
       setApkInfo(data);
       if (!data.available) {
-        setUpdateMessage('服务端暂未构建客户端安装包');
+        setUpdateMessage(t('服务端暂未构建客户端安装包'));
         return;
       }
       if (!native.versionName || !data.version || compareVersions(data.version, native.versionName) > 0) {
@@ -135,10 +159,10 @@ export function StatusPage({
           updatedAt: data.updatedAt,
         });
       } else {
-        setUpdateMessage(`当前已是最新版本 v${native.versionName}`);
+        setUpdateMessage(t('当前已是最新版本 v{0}', native.versionName));
       }
     } catch (err) {
-      setUpdateMessage(err instanceof Error ? err.message : '检查更新失败');
+      setUpdateMessage(err instanceof Error ? err.message : t('检查更新失败'));
     } finally {
       setCheckingUpdate(false);
     }
@@ -216,7 +240,7 @@ export function StatusPage({
     if (!form || !activeHostId || saving) return;
     const cleanId = form.id.trim().toLowerCase();
     if (!cleanId) {
-      setFeedback({ tone: 'warn', text: '请填写稳定的配置 ID（例如 voxi / dito2）' });
+      setFeedback({ tone: 'warn', text: t('请填写稳定的配置 ID（例如 voxi / dito2）') });
       return;
     }
     setSaving(true);
@@ -233,7 +257,7 @@ export function StatusPage({
         }),
       });
       closeEditor();
-      setFeedback({ tone: 'ok', text: `已保存号码绑定 ${cleanId}` });
+      setFeedback({ tone: 'ok', text: t('已保存号码绑定 {0}', cleanId) });
     } catch (err) {
       setFeedback({ tone: 'danger', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -248,7 +272,7 @@ export function StatusPage({
       await apiFetch(`/api/hosts/${encodeURIComponent(activeHostId)}/profiles/${encodeURIComponent(profileId)}`, {
         method: 'DELETE',
       });
-      setFeedback({ tone: 'ok', text: `已移除人工绑定 ${profileId}` });
+      setFeedback({ tone: 'ok', text: t('已移除人工绑定 {0}', profileId) });
     } catch (err) {
       setFeedback({ tone: 'danger', text: err instanceof Error ? err.message : String(err) });
     }
@@ -262,7 +286,7 @@ export function StatusPage({
     }
     setConfirmSwitchId('');
     setSwitchingId(profile.id);
-    setFeedback({ tone: 'neutral', text: `正在切换到 ${profile.label} 并等待激活与注册…`, profileId: profile.id });
+    setFeedback({ tone: 'neutral', text: t('正在切换到 {0} 并等待激活与注册…', profile.label), profileId: profile.id });
     try {
       const res = await apiFetch<SwitchProfileResult>(
         `/api/hosts/${encodeURIComponent(activeHostId)}/profiles/${encodeURIComponent(profile.id)}/switch`,
@@ -293,48 +317,48 @@ export function StatusPage({
       <div className="subpage">
         <header className="page-header">
           <div className="page-header__left">
-            <button type="button" className="icon-btn" aria-label="返回设置" onClick={closeEditor}>
+            <button type="button" className="icon-btn" aria-label={t('返回设置')} onClick={closeEditor}>
               <ArrowLeft size={20} />
             </button>
             <h1 className="page-header__title">
-              {form.editingExisting ? `编辑绑定 · ${form.id}` : '新增号码绑定'}
+              {form.editingExisting ? t('编辑绑定 · {0}', form.id) : t('新增号码绑定')}
             </h1>
           </div>
         </header>
         <form className="subpage__body" onSubmit={e => void handleSave(e)}>
           <div className="field">
-            <label htmlFor="pf-id">稳定配置 ID</label>
+            <label htmlFor="pf-id">{t('稳定配置 ID')}</label>
             <input
               id="pf-id"
               className="input mono"
               disabled={form.editingExisting}
-              placeholder="如 voxi / dito1 / ct"
+              placeholder={t('如 voxi / dito1 / ct')}
               value={form.id}
               onChange={e => setForm({ ...form, id: e.target.value })}
             />
           </div>
           <div className="field">
-            <label htmlFor="pf-label">展示别名</label>
+            <label htmlFor="pf-label">{t('展示别名')}</label>
             <input
               id="pf-label"
               className="input"
-              placeholder="如 VOXI / 中国电信"
+              placeholder={t('如 VOXI / 中国电信')}
               value={form.label}
               onChange={e => setForm({ ...form, label: e.target.value })}
             />
           </div>
           <div className="field">
-            <label htmlFor="pf-number">本机号码</label>
+            <label htmlFor="pf-number">{t('本机号码')}</label>
             <input
               id="pf-number"
               className="input mono"
-              placeholder="+15550000001"
+              placeholder="0812345678"
               value={form.phoneNumber}
               onChange={e => setForm({ ...form, phoneNumber: e.target.value })}
             />
           </div>
           <div className="field">
-            <label htmlFor="pf-iccid">ICCID（18–22位，可选）</label>
+            <label htmlFor="pf-iccid">{t('ICCID（18–22位，可选）')}</label>
             <input
               id="pf-iccid"
               className="input mono"
@@ -344,12 +368,12 @@ export function StatusPage({
             />
           </div>
           <div className="field">
-            <label>卡槽提示</label>
+            <label>{t('卡槽提示')}</label>
             <div className="chip-strip">
               {[
-                { val: '', label: '自动' },
-                { val: '0', label: '卡槽 1' },
-                { val: '1', label: '卡槽 2' },
+                { val: '', label: t('自动') },
+                { val: '0', label: t('卡槽 1') },
+                { val: '1', label: t('卡槽 2') },
               ].map(opt => (
                 <button
                   key={opt.val || 'auto'}
@@ -363,17 +387,17 @@ export function StatusPage({
             </div>
           </div>
           <div className="field">
-            <label htmlFor="pf-switch">STK 切换菜单名（可选）</label>
+            <label htmlFor="pf-switch">{t('STK 切换菜单名（可选）')}</label>
             <input
               id="pf-switch"
               className="input"
-              placeholder="如 VOXI / DITO1"
+              placeholder={t('如 VOXI / DITO1')}
               value={form.switchTarget}
               onChange={e => setForm({ ...form, switchTarget: e.target.value })}
             />
           </div>
           <button type="submit" className="btn btn--full" disabled={saving}>
-            {saving ? '保存中…' : '保存绑定'}
+            {saving ? t('保存中…') : t('保存绑定')}
           </button>
         </form>
       </div>
@@ -381,41 +405,41 @@ export function StatusPage({
   }
 
   const displayOrigin = native.origin || window.location.origin;
-  const displayUser = username || native.username || '已登录';
+  const displayUser = username || native.username || t('已登录');
 
   return (
     <>
       <header className="page-header">
         <div className="page-header__left">
-          <h1 className="page-header__title">设置</h1>
+          <h1 className="page-header__title">{t('设置')}</h1>
         </div>
         <div className="page-header__actions">
           <span className={`pill ${wsStatus === 'online' ? 'pill--ok' : 'pill--warn'}`}>
             <span className={`dot ${wsStatus === 'online' ? 'dot--ok' : 'dot--warn'}`} />
-            {wsStatus === 'online' ? '已连接' : wsStatus === 'connecting' ? '连接中' : '已断开'}
+            {wsStatus === 'online' ? t('已连接') : wsStatus === 'connecting' ? t('连接中') : t('已断开')}
           </span>
         </div>
       </header>
 
       {/* 1. 应用与通知 */}
       <div className="group-header">
-        <span>应用与通知</span>
+        <span>{t('应用与通知')}</span>
       </div>
       <div className="settings-group">
         {native.isNative && (
           <>
             <div className="settings-row">
               <div className="settings-row__main">
-                <span className="settings-row__label">后台保活与系统通知</span>
+                <span className="settings-row__label">{t('后台保活与系统通知')}</span>
                 <span className="settings-row__sub">
-                  {native.enabled ? native.statusText || '后台常驻已开启' : '已关闭（无常驻通知与推送）'}
+                  {native.enabled ? native.statusText || t('后台常驻已开启') : t('已关闭（无常驻通知与推送）')}
                 </span>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={native.enabled}
-                aria-label="开关后台保活与通知"
+                aria-label={t('开关后台保活与通知')}
                 className={`switch ${native.enabled ? 'switch--on' : ''}`}
                 onClick={() => setNativeKeepAlive(!native.enabled)}
               >
@@ -432,8 +456,8 @@ export function StatusPage({
               }}
             >
               <div className="settings-row__main">
-                <span className="settings-row__label">后台保活与锁屏来电引导</span>
-                <span className="settings-row__sub">按机型适配省电策略、自启动、全屏权限与 5 秒延迟锁屏来电测试</span>
+                <span className="settings-row__label">{t('后台保活与锁屏来电引导')}</span>
+                <span className="settings-row__sub">{t('按机型适配省电策略、自启动、全屏权限与 5 秒延迟锁屏来电测试')}</span>
               </div>
               <div className="row" style={{ gap: 4, color: 'var(--text-muted)' }}>
                 <Shield size={16} />
@@ -453,13 +477,20 @@ export function StatusPage({
           }}
         >
           <div className="settings-row__main">
-            <span className="settings-row__label">外观主题</span>
-            <span className="settings-row__sub">{theme === 'dark' ? '深色模式' : '浅色模式'}</span>
+            <span className="settings-row__label">{t('外观主题')}</span>
+            <span className="settings-row__sub">{theme === 'dark' ? t('深色模式') : t('浅色模式')}</span>
           </div>
           <span className="pill">
             {theme === 'dark' ? <Moon size={13} /> : <Sun size={13} />}
-            {theme === 'dark' ? '深色' : '浅色'}
+            {theme === 'dark' ? t('深色') : t('浅色')}
           </span>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row__main">
+            <span className="settings-row__label">{t('语言')}</span>
+          </div>
+          <LanguageChips lang={lang} />
         </div>
 
         {native.isNative ? (
@@ -474,16 +505,16 @@ export function StatusPage({
               }}
             >
               <div className="settings-row__main">
-                <span className="settings-row__label">检查更新</span>
+                <span className="settings-row__label">{t('检查更新')}</span>
                 <span className="settings-row__sub">
                   {checkingUpdate
-                    ? '正在检查新版本…'
+                    ? t('正在检查新版本…')
                     : updateMessage ||
-                      (native.versionName ? `当前版本 v${native.versionName}` : '点击检查服务端最新版本')}
+                      (native.versionName ? t('当前版本 v{0}', native.versionName) : t('点击检查服务端最新版本'))}
                 </span>
               </div>
               <div className="row" style={{ gap: 6 }}>
-                {hasNewerVersion && <span className="pill pill--ok">新版本 v{apkInfo?.version}</span>}
+                {hasNewerVersion && <span className="pill pill--ok">{t('新版本 v{0}', apkInfo?.version)}</span>}
                 <RefreshCw size={16} className={checkingUpdate ? 'spin' : undefined} style={{ color: 'var(--text-muted)' }} />
               </div>
             </div>
@@ -497,8 +528,8 @@ export function StatusPage({
               }}
             >
               <div className="settings-row__main">
-                <span className="settings-row__label">刷新页面</span>
-                <span className="settings-row__sub">重新加载最新网页控制台界面</span>
+                <span className="settings-row__label">{t('刷新页面')}</span>
+                <span className="settings-row__sub">{t('重新加载最新网页控制台界面')}</span>
               </div>
               <RefreshCw size={16} style={{ color: 'var(--text-muted)' }} />
             </div>
@@ -511,7 +542,7 @@ export function StatusPage({
               download={apkInfo.filename || 'phonelink-client.apk'}
             >
               <div className="settings-row__main">
-                <span className="settings-row__label">下载 Android 保活客户端</span>
+                <span className="settings-row__label">{t('下载 Android 保活客户端')}</span>
                 <span className="settings-row__sub">
                   {apkInfo.version ? `v${apkInfo.version} · ` : ''}
                   {(apkInfo.size / 1024 / 1024).toFixed(2)} MB
@@ -525,12 +556,12 @@ export function StatusPage({
 
       {/* 2. 托管设备 */}
       <div className="group-header">
-        <span>托管设备</span>
+        <span>{t('托管设备')}</span>
       </div>
       <div className="settings-group">
         {hosts.length === 0 ? (
           <div className="settings-row">
-            <span className="muted">尚无已配置的托管线路</span>
+            <span className="muted">{t('尚无已配置的托管线路')}</span>
           </div>
         ) : (
           hosts.map(host => (
@@ -549,14 +580,18 @@ export function StatusPage({
                   </span>
                 </div>
                 <span className="settings-row__sub">
-                  信令 {host.call.precise ? '就绪' : '等待'} · WebRTC {host.webrtc?.phase ?? 'disconnected'} ·{' '}
-                  {host.switchCapability
-                    ? host.switchCapability.available
-                      ? '切卡就绪'
-                      : host.switchCapability.locked
-                        ? '已锁屏'
-                        : '切卡不可用'
-                    : '切卡未知'}
+                  {t(
+                    '信令{0} · WebRTC {1} · {2}',
+                    host.call.precise ? t('就绪') : t('等待'),
+                    host.webrtc?.phase ?? 'disconnected',
+                    !host.switchCapability
+                      ? t('切卡未知')
+                      : host.switchCapability.available
+                        ? t('切卡就绪')
+                        : host.switchCapability.locked
+                          ? t('已锁屏')
+                          : t('切卡不可用')
+                  )}
                 </span>
               </div>
               <div className="row" style={{ gap: 6 }}>
@@ -570,17 +605,17 @@ export function StatusPage({
                           : ''
                     }`}
                     title={
-                      host.battery.temperatureC != null ? `电池温度 ${host.battery.temperatureC.toFixed(1)}°C` : undefined
+                      host.battery.temperatureC != null ? t('电池温度 {0}°C', host.battery.temperatureC.toFixed(1)) : undefined
                     }
                   >
                     {host.battery.charging || host.battery.plugged ? <BatteryCharging size={13} /> : <Battery size={13} />}
                     {host.battery.level}%
-                    {host.battery.full ? ' 已充满' : host.battery.charging ? ' 充电中' : ''}
+                    {host.battery.full ? t(' 已充满') : host.battery.charging ? t(' 充电中') : ''}
                   </span>
                 )}
                 <span className={`pill ${host.connected ? 'pill--ok' : 'pill--danger'}`}>
                   <span className={`dot ${host.connected ? 'dot--ok' : 'dot--danger'}`} />
-                  {host.connected ? '在线' : '离线'}
+                  {host.connected ? t('在线') : t('离线')}
                 </span>
               </div>
             </div>
@@ -592,15 +627,15 @@ export function StatusPage({
       {activeHost && (
         <>
           <div className="group-header">
-            <span>SIM 与本机号码 · {activeHost.name}</span>
+            <span>{t('SIM 与本机号码 · {0}', activeHost.name)}</span>
             <button type="button" className="btn btn--ghost btn--sm" onClick={openNew}>
-              <Plus size={13} /> 新增
+              <Plus size={13} /> {t('新增')}
             </button>
           </div>
 
           {activeHost.switchCapability && !activeHost.switchCapability.available && (
             <p className="muted" style={{ padding: '4px 16px 8px', color: 'var(--warn)', fontSize: 12.5 }}>
-              远程切卡受限：{activeHost.switchCapability.reason}
+              {t('远程切卡受限：{0}', activeHost.switchCapability.reason)}
             </p>
           )}
 
@@ -627,7 +662,7 @@ export function StatusPage({
           <div className="settings-group">
             {profiles.length === 0 ? (
               <div className="settings-row">
-                <span className="muted">暂无号码配置</span>
+                <span className="muted">{t('暂无号码配置')}</span>
               </div>
             ) : (
               profiles.map(p => (
@@ -639,7 +674,7 @@ export function StatusPage({
                         className="mono muted"
                         style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}
                       >
-                        {p.phoneNumber || '号码未知'}
+                        {canonicalNumber(p.phoneNumber) || t('号码未知')}
                       </span>
                     </div>
                     <div className="row" style={{ gap: 4, flexShrink: 0 }}>
@@ -652,14 +687,14 @@ export function StatusPage({
                           onClick={() => void handleSwitch(p)}
                         >
                           <RefreshCw size={12} className={switchingId === p.id ? 'spin' : undefined} />
-                          {switchingId === p.id ? '切换中…' : confirmSwitchId === p.id ? '确认切换' : '切换'}
+                          {switchingId === p.id ? t('切换中…') : confirmSwitchId === p.id ? t('确认切换') : t('切换')}
                         </button>
                       )}
-                      <button type="button" className="icon-btn icon-btn--sm" title="编辑" onClick={() => openEdit(p)}>
+                      <button type="button" className="icon-btn icon-btn--sm" title={t('编辑')} onClick={() => openEdit(p)}>
                         <Edit2 size={15} />
                       </button>
                       {p.source === 'manual' && (
-                        <button type="button" className="icon-btn icon-btn--sm" title="删除" onClick={() => void handleDelete(p.id)}>
+                        <button type="button" className="icon-btn icon-btn--sm" title={t('删除')} onClick={() => void handleDelete(p.id)}>
                           <Trash2 size={15} />
                         </button>
                       )}
@@ -667,7 +702,7 @@ export function StatusPage({
                   </div>
                   <ProfileStatusBadges profile={p} />
                   <div className="muted mono" style={{ fontSize: 11.5 }}>
-                    ICCID {p.iccid || '未知'}
+                    ICCID {p.iccid || t('未知')}
                     {p.subscriptionId != null ? ` · subId=${p.subscriptionId}` : ''}
                   </div>
                   {switchingId === p.id && <SwitchProgress />}
@@ -702,25 +737,36 @@ export function StatusPage({
       {(activeMedia.active || activeMedia.diagnostics) && (
         <>
           <div className="group-header">
-            <span>通话音频诊断</span>
+            <span>{t('通话音频诊断')}</span>
           </div>
           <div className="settings-group">
             <details className="diagnostics-panel" style={{ borderTop: 'none' }}>
-              <summary>{activeMedia.active ? '实时音频链路诊断（展开查看）' : '上次通话音频诊断（展开查看）'}</summary>
+              <summary>{activeMedia.active ? t('实时音频链路诊断（展开查看）') : t('上次通话音频诊断（展开查看）')}</summary>
               {activeMedia.diagnostics && (
                 <div className="diagnostics-box">
                   <div>
-                    服务端收包：{activeMedia.diagnostics.rtp.packets} 包 · 解码 {activeMedia.diagnostics.decoded.dbfs.toFixed(0)} dBFS
+                    {t(
+                      '服务端收包：{0} 包 · 解码 {1} dBFS',
+                      activeMedia.diagnostics.rtp.packets,
+                      activeMedia.diagnostics.decoded.dbfs.toFixed(0)
+                    )}
                     <meter min={-120} max={0} value={activeMedia.diagnostics.decoded.dbfs} />
                   </div>
                   <div>
-                    上行门控：{activeMedia.diagnostics.gateOpen ? '已放行' : `等待 ${activeMedia.diagnostics.foreground}`} · 转发{' '}
-                    {activeMedia.diagnostics.forwarded.frames} 帧
+                    {t(
+                      '上行门控：{0} · 转发 {1} 帧',
+                      activeMedia.diagnostics.gateOpen ? t('已放行') : t('等待 {0}', activeMedia.diagnostics.foreground),
+                      activeMedia.diagnostics.forwarded.frames
+                    )}
                   </div>
                   {activeMedia.diagnostics.device && (
                     <div>
-                      手机注入：收到 {activeMedia.diagnostics.device.receivedFrames} · 写入 {activeMedia.diagnostics.device.writtenFrames} ·{' '}
-                      {activeMedia.diagnostics.device.gate}
+                      {t(
+                        '手机注入：收到 {0} · 写入 {1} · {2}',
+                        activeMedia.diagnostics.device.receivedFrames,
+                        activeMedia.diagnostics.device.writtenFrames,
+                        activeMedia.diagnostics.device.gate
+                      )}
                     </div>
                   )}
                   {capture && (
@@ -737,7 +783,7 @@ export function StatusPage({
 
       {/* 5. 账号（唯一登出入口，展示当前域名与账号） */}
       <div className="group-header">
-        <span>当前账号</span>
+        <span>{t('当前账号')}</span>
       </div>
       <div className="settings-group" style={{ marginBottom: 20 }}>
         <div className="settings-row">
@@ -756,7 +802,7 @@ export function StatusPage({
           }}
         >
           <span className="settings-row__label" style={{ color: 'var(--danger)' }}>
-            退出登录
+            {t('退出登录')}
           </span>
           <LogOut size={17} style={{ color: 'var(--danger)' }} />
         </div>
@@ -767,23 +813,22 @@ export function StatusPage({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="发现新版本"
+          aria-label={t('发现新版本')}
           onClick={() => setPendingUpdate(null)}
         >
           <div className="modal-sheet" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
             <div className="modal-sheet__head">
-              <strong style={{ fontSize: 16 }}>发现新版本 v{pendingUpdate.version}</strong>
+              <strong style={{ fontSize: 16 }}>{t('发现新版本 v{0}', pendingUpdate.version)}</strong>
             </div>
             <div className="modal-sheet__body">
               <p className="muted">
-                当前版本：{native.versionName ? `v${native.versionName}` : '未知'} → 最新版本：v{pendingUpdate.version}
+                {t('当前版本：{0} → 最新版本：v{1}', native.versionName ? `v${native.versionName}` : t('未知'), pendingUpdate.version)}
                 <br />
-                安装包：<span className="mono">{pendingUpdate.filename}</span>（
-                {(pendingUpdate.size / 1024 / 1024).toFixed(2)} MB）
+                {t('安装包：{0}（{1} MB）', pendingUpdate.filename, (pendingUpdate.size / 1024 / 1024).toFixed(2))}
               </p>
               <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
                 <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPendingUpdate(null)}>
-                  暂不更新
+                  {t('暂不更新')}
                 </button>
                 <button
                   type="button"
@@ -794,7 +839,7 @@ export function StatusPage({
                     triggerApkDownload(target);
                   }}
                 >
-                  <Download size={14} /> 确认下载
+                  <Download size={14} /> {t('确认下载')}
                 </button>
               </div>
             </div>

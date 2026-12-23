@@ -1,0 +1,61 @@
+# ชุดติดตั้งครบ: PhoneLink + HTTPS อัตโนมัติ (Caddy) + เซิร์ฟเวอร์ TURN สำหรับเสียงสนทนา (coturn)
+# Complete stack for one VPS with a public IPv4 address. See docs/MANUAL.th.md.
+#   cp deploy/.env.example deploy/.env   แล้วแก้ค่าในไฟล์
+#   docker compose -f deploy/docker-compose.full.yml up -d --build
+name: phonelink
+services:
+  phonelink:
+    image: ${PHONELINK_IMAGE:-phonelink:local}
+    build:
+      context: ..
+    restart: unless-stopped
+    init: true
+    volumes:
+      - ./config:/config
+      - ./data:/data
+      # วาง APK ของแอปลูกข่ายเป็น apk/app-release.apk เพื่อให้ดาวน์โหลดจากหน้าเว็บได้
+      - ./apk:/app/client/app/build/outputs/apk/release:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    stop_grace_period: 20s
+    mem_limit: 512m
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - phonelink
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49260
+      - --external-ip=${PUBLIC_IP:?set PUBLIC_IP in deploy/.env}
+      - --realm=${DOMAIN}
+      - --lt-cred-mech
+      - --user=phonelink:${TURN_SECRET:?set TURN_SECRET in deploy/.env}
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+
+volumes:
+  caddy_data:
+  caddy_config:
